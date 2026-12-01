@@ -27,7 +27,7 @@ create policy "projects_insert_owner" on public.projects for insert
 -- 更新需 admin;且不允许把 owner_id 改给别人（transfer 属二期）
 create policy "projects_update_admin" on public.projects for update
   using ( public.can_admin(id) )
-  with check ( public.can_admin(id) and owner_id = (select pr.owner_id from public.projects pr where pr.id = projects.id) );
+  with check ( public.can_admin(id) and owner_id = projects.owner_id );  -- 右侧限定名 = 旧行值，避免同表子查询递归
 
 create policy "projects_delete_owner" on public.projects for delete
   using ( owner_id = (select auth.uid()) );

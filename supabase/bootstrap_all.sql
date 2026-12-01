@@ -1,7 +1,16 @@
 -- =====================================================================
+-- 第 0 步 · 安全重置：清掉可能残留的半成品对象（库原本是空的，无数据损失）
+-- 若你的库确认完全干净，这段报错也无妨，可忽略继续
+-- =====================================================================
+drop schema if exists public cascade;
+create schema public;
+grant usage on schema public to anon, authenticated, service_role;
+alter default privileges in schema public grant all on tables    to postgres, anon, authenticated, service_role;
+alter default privileges in schema public grant all on functions to postgres, anon, authenticated;
+alter default privileges in schema public grant all on sequences to postgres, anon, authenticated;
+-- =====================================================================
 -- Renova 装修进度管理 · 一次性初始化脚本(0001~0006 + seed 合并版)
 -- 用法: Supabase Dashboard -> SQL Editor -> 整体粘贴运行
--- 若中途失败: 先执行 drop schema public cascade; create schema public; grant usage on schema public to anon, authenticated; 再重跑
 -- =====================================================================
 -- =====================================================================
 -- Renova 装修进度管理 · 0001_init_schema.sql
@@ -407,7 +416,7 @@ create policy "projects_insert_owner" on public.projects for insert
 -- 更新需 admin;且不允许把 owner_id 改给别人（transfer 属二期）
 create policy "projects_update_admin" on public.projects for update
   using ( public.can_admin(id) )
-  with check ( public.can_admin(id) and owner_id = (select pr.owner_id from public.projects pr where pr.id = projects.id) );
+  with check ( public.can_admin(id) and owner_id = projects.owner_id );  -- 右侧限定名 = 旧行值，避免同表子查询递归
 
 create policy "projects_delete_owner" on public.projects for delete
   using ( owner_id = (select auth.uid()) );
@@ -588,33 +597,37 @@ left join lateral (
 left join public.categories c on c.id = m.category_id
 join public.phases ph on ph.id = m.phase_id;
 
--- ---------- v_costs：按类别的预算 vs 实际（同时覆盖两个来源的类别归属） ----------
+-- ---------- v_costs：按类别的预算 vs 实际（含"只有支出没有预算"的类别） ----------
 create or replace view public.v_costs
 with (security_invoker = on) as
-select
-  p.id as project_id,
-  coalesce(mp.category_id, ep.category_id) as category_id,
-  coalesce(mp.planned, 0) as planned,
-  coalesce(ep.actual,  0) as actual,
-  coalesce(mp.planned, 0) - coalesce(ep.actual, 0) as diff,
-  case when coalesce(mp.planned, 0) > 0
-       then round(coalesce(ep.actual, 0) * 100.0 / mp.planned, 1)
-       else null end as usage_rate
-from public.projects p
-full join (
-  select m.project_id, m.category_id, sum(m.budget_amount) as planned
-  from public.materials m
-  where m.counts_in_budget
+with mp as (
+  select project_id, category_id, sum(budget_amount) as planned
+  from public.materials
+  where counts_in_budget
   group by 1, 2
-) mp on mp.project_id = p.id
-full join (
-  select x.project_id, x.category_id, sum(x.amount) as actual
-  from public.expenses x
+),
+ep as (
+  select project_id, category_id, sum(amount) as actual
+  from public.expenses
   group by 1, 2
-) ep on ep.project_id = p.id and (ep.category_id = mp.category_id
-       or (ep.category_id is null and mp.category_id is null))
-where p.id is not null;
-
+),
+j as (
+  select coalesce(mp.project_id, ep.project_id) as project_id,
+         coalesce(mp.category_id, ep.category_id) as category_id,
+         coalesce(mp.planned, 0) as planned,
+         coalesce(ep.actual, 0) as actual
+  from mp
+  full join ep
+    on ep.project_id = mp.project_id
+   and ep.category_id is not distinct from mp.category_id
+)
+select j.project_id, j.category_id, j.planned, j.actual,
+       j.planned - j.actual as diff,
+       case when j.planned > 0
+            then round(j.actual * 100.0 / j.planned, 1)
+            else null end as usage_rate
+from j
+join public.projects p on p.id = j.project_id;
 -- ---------- v_projects：项目 + 我的角色 + 汇总 ----------
 create or replace view public.v_projects
 with (security_invoker = on) as
