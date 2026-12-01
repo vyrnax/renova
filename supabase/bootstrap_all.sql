@@ -1203,6 +1203,7 @@ do $$
 begin
   begin
     execute 'set role supabase_storage_admin';
+    execute 'alter table storage.objects enable row level security';
     execute $p$ drop policy if exists "renova_files_select" on storage.objects $p$;
     execute $p$
       create policy "renova_files_select" on storage.objects for select
