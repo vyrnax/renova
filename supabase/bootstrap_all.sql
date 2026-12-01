@@ -1328,3 +1328,15 @@ insert into public.phase_template_items (template_id, type, title, detail, requi
 on conflict do nothing;
 
 -- 模板的工作范围说明存于 description 字段;阶段级 scope 在创建项目实例后可编辑
+
+
+-- =====================================================================
+-- 初始化自检：执行完看这一行的结果
+-- 期望：public_policies=43  storage_policies=4  system_templates=7  system_categories=13
+-- storage_policies 若为 0：说明 SET ROLE 被拒，请到 Dashboard Storage 页手动加策略（告知我亦可）
+-- =====================================================================
+select
+  (select count(*) from pg_policies where schemaname='public') as public_policies,
+  (select count(*) from pg_policies where schemaname='storage' and policyname like 'renova%') as storage_policies,
+  (select count(*) from public.phase_templates where is_system) as system_templates,
+  (select count(*) from public.categories where project_id is null) as system_categories;
