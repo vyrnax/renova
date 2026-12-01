@@ -2,6 +2,12 @@ node_modules
 dist
 .env
 .env.local
-*.local
-.DS_Store.idea
 .env.cloud
+*.local
+.DS_Store
+.idea
+
+# Supabase CLI 本地状态
+supabase/.branches
+supabase/.temp
+supabase/.env
