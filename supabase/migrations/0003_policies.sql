@@ -18,16 +18,19 @@ create policy "profiles_update_self" on public.profiles for update
 -- ---------- projects ----------
 alter table public.projects enable row level security;
 
+-- owner 判定用列比较、角色判定只查成员表：策略内不回读 projects 自身，
+-- 否则新建项目（representation 模式）会因同语句快照不可见而被误判 42501。
 create policy "projects_select_member" on public.projects for select
-  using ( public.can_view(id) );
+  using ( owner_id = (select auth.uid()) or public.member_role(id) is not null );
 
 create policy "projects_insert_owner" on public.projects for insert
   with check ( owner_id = (select auth.uid()) );
 
 -- 更新需 admin;且不允许把 owner_id 改给别人（transfer 属二期）
 create policy "projects_update_admin" on public.projects for update
-  using ( public.can_admin(id) )
-  with check ( public.can_admin(id) and owner_id = projects.owner_id );  -- 右侧限定名 = 旧行值，避免同表子查询递归
+  using ( owner_id = (select auth.uid()) or public.member_role(id) = 'admin' )
+  with check ( owner_id = (select auth.uid()) or public.member_role(id) = 'admin' );
+-- owner_id 不可变更由 0007 的触发器强制（策略里比较新旧值同样会踩同语句快照）
 
 create policy "projects_delete_owner" on public.projects for delete
   using ( owner_id = (select auth.uid()) );

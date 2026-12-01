@@ -16,6 +16,24 @@ as $$
 $$;
 comment on function public.current_email() is '当前用户邮箱（小写），供成员表按邮箱预授权匹配';
 
+-- 仅查 project_members（不读 projects 自身）。
+-- 供 projects 表策略内联使用：INSERT/UPDATE ... RETURNING（PostgREST representation 模式）
+-- 在同一语句快照里看不到本语句刚写入的行，若策略回读同表会误判为无权限（42501）。
+create or replace function public.member_role(p_project uuid)
+returns public.member_role
+language sql stable security definer
+set search_path = ''
+as $$
+  select pm.role
+  from public.project_members pm
+  where pm.project_id = p_project
+    and ( pm.user_id = (select auth.uid())
+          or pm.user_email = public.current_email() )
+  order by pm.joined_at nulls last
+  limit 1;
+$$;
+comment on function public.member_role(uuid) is '纯成员表查询的项目角色（不含 owner 判定）';
+
 -- 当前用户在项目中的角色：owner 视同 admin;非成员返回 null
 create or replace function public.project_role(p_project uuid)
 returns public.member_role
@@ -28,15 +46,7 @@ as $$
       where pr.id = p_project
         and pr.owner_id = (select auth.uid())
     ) then 'admin'::public.member_role
-    else (
-      select pm.role
-      from public.project_members pm
-      where pm.project_id = p_project
-        and ( pm.user_id = (select auth.uid())
-              or pm.user_email = public.current_email() )
-      order by pm.joined_at nulls last
-      limit 1
-    )
+    else public.member_role(p_project)
   end;
 $$;
 comment on function public.project_role(uuid) is '当前用户在指定项目中的角色（owner→admin，非成员→null）';
@@ -138,3 +148,5 @@ grant execute on function public.shares_project(uuid)                     to ano
 grant execute on function public.calc_phase_progress(public.phase_status, public.progress_source, integer, date, integer, public.progress_mode, date) to anon, authenticated, service_role;
 grant execute on function public.calc_planned_end(date, integer, public.progress_mode) to anon, authenticated, service_role;
 
+
+grant execute on function public.member_role(uuid) to anon, authenticated, service_role, supabase_storage_admin;

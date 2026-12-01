@@ -1,11 +1,12 @@
 -- =====================================================================
--- Renova 装修进度管理 · 一次性初始化脚本(0001~0006 + seed 合并版)
+-- Renova 装修进度管理 · 一次性初始化脚本(0001~0007 + seed 合并版)
 -- 用法: Supabase Dashboard -> SQL Editor -> 全选粘贴运行
+-- 本地自托管栈请用: python scripts/init_db_local.py --reset
 -- =====================================================================
 -- 第 0 步 · 安全重置（清掉上次报错残留）
 drop schema if exists public cascade;
 create schema public;
-grant usage on schema public to anon, authenticated, service_role;
+grant usage on schema public to anon, authenticated, service_role, supabase_storage_admin;
 alter default privileges in schema public grant all on tables to postgres, anon, authenticated, service_role;
 alter default privileges in schema public grant all on functions to postgres, anon, authenticated, service_role;
 alter default privileges in schema public grant all on sequences to postgres, anon, authenticated, service_role;
@@ -263,6 +264,24 @@ as $$
 $$;
 comment on function public.current_email() is '当前用户邮箱（小写），供成员表按邮箱预授权匹配';
 
+-- 仅查 project_members（不读 projects 自身）。
+-- 供 projects 表策略内联使用：INSERT/UPDATE ... RETURNING（PostgREST representation 模式）
+-- 在同一语句快照里看不到本语句刚写入的行，若策略回读同表会误判为无权限（42501）。
+create or replace function public.member_role(p_project uuid)
+returns public.member_role
+language sql stable security definer
+set search_path = ''
+as $$
+  select pm.role
+  from public.project_members pm
+  where pm.project_id = p_project
+    and ( pm.user_id = (select auth.uid())
+          or pm.user_email = public.current_email() )
+  order by pm.joined_at nulls last
+  limit 1;
+$$;
+comment on function public.member_role(uuid) is '纯成员表查询的项目角色（不含 owner 判定）';
+
 -- 当前用户在项目中的角色：owner 视同 admin;非成员返回 null
 create or replace function public.project_role(p_project uuid)
 returns public.member_role
@@ -275,15 +294,7 @@ as $$
       where pr.id = p_project
         and pr.owner_id = (select auth.uid())
     ) then 'admin'::public.member_role
-    else (
-      select pm.role
-      from public.project_members pm
-      where pm.project_id = p_project
-        and ( pm.user_id = (select auth.uid())
-              or pm.user_email = public.current_email() )
-      order by pm.joined_at nulls last
-      limit 1
-    )
+    else public.member_role(p_project)
   end;
 $$;
 comment on function public.project_role(uuid) is '当前用户在指定项目中的角色（owner→admin，非成员→null）';
@@ -385,6 +396,9 @@ grant execute on function public.shares_project(uuid)                     to ano
 grant execute on function public.calc_phase_progress(public.phase_status, public.progress_source, integer, date, integer, public.progress_mode, date) to anon, authenticated, service_role;
 grant execute on function public.calc_planned_end(date, integer, public.progress_mode) to anon, authenticated, service_role;
 
+
+grant execute on function public.member_role(uuid) to anon, authenticated, service_role, supabase_storage_admin;
+
 -- =====================================================================
 -- Renova · 0003_policies.sql
 -- 全部表启用 RLS（默认拒绝），按计划书 5.1 策略矩阵逐表建策略
@@ -405,16 +419,19 @@ create policy "profiles_update_self" on public.profiles for update
 -- ---------- projects ----------
 alter table public.projects enable row level security;
 
+-- owner 判定用列比较、角色判定只查成员表：策略内不回读 projects 自身，
+-- 否则新建项目（representation 模式）会因同语句快照不可见而被误判 42501。
 create policy "projects_select_member" on public.projects for select
-  using ( public.can_view(id) );
+  using ( owner_id = (select auth.uid()) or public.member_role(id) is not null );
 
 create policy "projects_insert_owner" on public.projects for insert
   with check ( owner_id = (select auth.uid()) );
 
 -- 更新需 admin;且不允许把 owner_id 改给别人（transfer 属二期）
 create policy "projects_update_admin" on public.projects for update
-  using ( public.can_admin(id) )
-  with check ( public.can_admin(id) and owner_id = projects.owner_id );  -- 右侧限定名 = 旧行值，避免同表子查询递归
+  using ( owner_id = (select auth.uid()) or public.member_role(id) = 'admin' )
+  with check ( owner_id = (select auth.uid()) or public.member_role(id) = 'admin' );
+-- owner_id 不可变更由 0007 的触发器强制（策略里比较新旧值同样会踩同语句快照）
 
 create policy "projects_delete_owner" on public.projects for delete
   using ( owner_id = (select auth.uid()) );
@@ -626,6 +643,32 @@ select j.project_id, j.category_id, j.planned, j.actual,
             else null end as usage_rate
 from j
 join public.projects p on p.id = j.project_id;
+-- ---------- 总进度：单一算法入口，供 v_projects 与 get_dashboard 共用 ----------
+create or replace function public.calc_project_progress(p_project uuid)
+returns integer
+language sql stable security invoker
+set search_path = ''
+as $$
+  with vp as (
+    select coalesce(sum(weight * progress), 0) as wsum,
+           coalesce(sum(weight), 0)            as wtotal,
+           count(*)                            as phase_count,
+           coalesce(round(avg(progress)), 0)   as avg_progress
+    from public.v_phases
+    where project_id = p_project
+  )
+  select case
+    when vp.phase_count = 0 then 0
+    when pr.weight_mode = 'weighted' and vp.wtotal > 0
+      then round(vp.wsum / vp.wtotal)::int
+    else vp.avg_progress::int
+  end
+  from vp, public.projects pr
+  where pr.id = p_project;
+$$;
+comment on function public.calc_project_progress(uuid) is '项目总进度：按 projects.weight_mode 选择加权或平均，全站唯一口径';
+grant execute on function public.calc_project_progress(uuid) to anon, authenticated;
+
 -- ---------- v_projects：项目 + 我的角色 + 汇总 ----------
 create or replace view public.v_projects
 with (security_invoker = on) as
@@ -650,12 +693,7 @@ select
   p.*,
   public.project_role(p.id) as my_role,
   ( select count(*) from public.project_members pm where pm.project_id = p.id ) as member_count,
-  case
-    when vp.phase_count = 0 then 0
-    when p.weight_mode = 'weighted' and coalesce(vp.wtotal, 0) > 0
-      then round(vp.wsum / vp.wtotal)::int
-    else ( select round(avg(v.progress))::int from public.v_phases v where v.project_id = p.id )
-  end as total_progress,
+  public.calc_project_progress(p.id) as total_progress,
   coalesce(mat.planned_total, 0) as planned_total,
   coalesce(cost.actual_total, 0) as actual_total,
   coalesce(vp.any_delayed, false) as is_delayed
@@ -696,6 +734,7 @@ declare
   v_proj     public.projects%rowtype;
   v_tpl      record;
   v_phase_id uuid;
+  v_row      public.phases%rowtype;
 begin
   select * into v_proj from public.projects where id = p_project;
   if v_proj.id is null then
@@ -728,7 +767,8 @@ begin
     where i.template_id = v_tpl.id;
 
     v_next := v_next + 1;
-    return next (select * from public.phases where id = v_phase_id);
+    select * into v_row from public.phases where id = v_phase_id;
+    return next v_row;
   end loop;
 end;
 $$;
@@ -755,14 +795,10 @@ begin
   if v_proj.id is null then return '{}'::jsonb; end if;
 
   select jsonb_build_object(
-    'total', round(vp.wsum / nullif(vp.wtotal, 0))::int,
+    'total', public.calc_project_progress(p_project),
     'mode',  v_proj.weight_mode,
-    'phase_count', vp.phase_count
-  ) into v_total
-  from (
-    select sum(weight * progress) as wsum, sum(weight) as wtotal, count(*) as phase_count
-    from public.v_phases where project_id = p_project
-  ) vp;
+    'phase_count', (select count(*) from public.v_phases where project_id = p_project)
+  ) into v_total;
 
   select coalesce(jsonb_agg(jsonb_build_object(
     'id', v.id, 'name', v.name, 'status', v.status,
@@ -1192,7 +1228,8 @@ end $$;
 -- 私有桶 project-files + 基于对象路径首段（project_id）的 RLS
 -- 路径约定：{project_id}/{phase_id|general}/{uuid}.{ext}
 -- 关键：storage.objects 属主是 supabase_storage_admin，SQL Editor 以
---       postgres 运行，必须 SET ROLE 后才能建策略；失败仅提示不中断
+--       云端托管用 postgres(超户)、本地自托管栈用 supabase_admin(超户)运行才可 SET ROLE 成功;)r
+--       失败仅发 notice 不中断（此时需以超户重跑本文件）
 -- =====================================================================
 
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
@@ -1203,7 +1240,7 @@ values ('project-files', 'project-files', false,
               'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'])
 on conflict (id) do nothing;
 
--- 从对象路径首段解析 project_id；非法 uuid 时 cast 报错 -> 策略按拒绝处理
+-- 从对象路径首段解析 project_id;非法 uuid 时 cast 报错 -> 策略按拒绝处理
 create or replace function public.bucket_project_id(p_path text)
 returns uuid
 language sql immutable
@@ -1252,11 +1289,171 @@ begin
     $p$;
     execute 'reset role';
   exception when others then
-    -- 子事务回滚会自动恢复角色；这里仅提示
+    -- 子事务回滚会自动恢复角色;这里仅提示
     execute 'reset role';
     raise notice 'RENOVA-STORAGE-POLICY-SKIP: %', sqlerrm;
   end;
 end $$;
+
+-- =====================================================================
+-- Renova · 0007_post_fixes.sql
+-- 端到端验证暴露的问题修复：
+-- ① storage_admin 缺 public 权限 -> Storage 策略无法创建
+-- ② 被邀请成员若早已注册，user_id 不会回填（原逻辑只挂在 auth 插入上）
+-- ③ 老用户缺 profiles 行（重置/早期未建触发器时）
+-- ④ 清单项活动日志摘要过泛、金额带多余 .00
+-- =====================================================================
+
+-- ① 允许 storage 策略表达式调用 public 的权限函数
+grant usage on schema public to supabase_storage_admin;
+grant execute on function public.can_view(uuid)               to supabase_storage_admin;
+grant execute on function public.can_edit(uuid)              to supabase_storage_admin;
+grant execute on function public.bucket_project_id(text)     to supabase_storage_admin;
+
+-- ② 插入成员时立即按邮箱解析 user_id（覆盖"对方早已注册"的情况）
+create or replace function public.resolve_member_user()
+returns trigger
+language plpgsql security definer
+set search_path = ''
+as $$
+begin
+  if new.user_id is null and new.user_email is not null then
+    select id into new.user_id from auth.users
+     where lower(email) = new.user_email
+     limit 1;
+    if new.user_id is not null then
+      new.joined_at = coalesce(new.joined_at, now());
+    end if;
+  end if;
+  return new;
+end; $$;
+
+drop trigger if exists trg_resolve_member_user on public.project_members;
+create trigger trg_resolve_member_user
+  before insert or update of user_email on public.project_members
+  for each row execute function public.resolve_member_user();
+
+-- ③ 为已存在但缺档案的用户补建 profiles（幂等）
+insert into public.profiles (id, display_name)
+select u.id, coalesce(nullif(trim(u.raw_user_meta_data ->> 'display_name'), ''),
+                      split_part(coalesce(u.email, ''), '@', 1))
+  from auth.users u
+ where not exists (select 1 from public.profiles p where p.id = u.id)
+on conflict (id) do nothing;
+
+-- 同时回填所有仍未解析的成员
+update public.project_members pm
+   set user_id = u.id,
+       joined_at = coalesce(pm.joined_at, now())
+  from auth.users u
+ where pm.user_id is null
+   and pm.user_email = lower(u.email);
+
+-- ④ 活动日志：清单项摘要具体化 + 金额去掉多余小数
+create or replace function public.log_activity()
+returns trigger
+language plpgsql security definer
+set search_path = ''
+as $$
+declare
+  v_actor uuid := (select auth.uid());
+  v_pid   uuid;
+  v_sum   text;
+  v_name  text;
+  v_ent   text := tg_table_name;
+begin
+  if v_actor is null then return coalesce(new, old); end if;
+
+  v_pid := coalesce(new.project_id, old.project_id);
+
+  select display_name into v_name from public.profiles where id = v_actor;
+  v_name := coalesce(nullif(v_name, ''), '成员');
+
+  case tg_op
+    when 'INSERT' then
+      case v_ent
+        when 'materials'  then v_sum := v_name || ' 新增明细「' || new.name || '」';
+        when 'expenses'   then v_sum := v_name || ' 记录支出「' || new.title || '」¥' || trim_scale(new.amount);
+        when 'phases'     then v_sum := v_name || ' 新增阶段「' || new.name || '」';
+        when 'project_files' then v_sum := v_name || ' 上传文件「' || new.file_name || '」';
+        when 'project_members' then v_sum := v_name || ' 邀请成员 ' || new.user_email || '（' || new.role || '）';
+        when 'phase_checklist_items' then
+          v_sum := v_name || ' 在「' || (select p.name from public.phases p where p.id = new.phase_id)
+                   || '」新增' || case new.type
+                       when 'acceptance' then '验收项' when 'precondition' then '前置条件'
+                       when 'key_point' then '方案要点' when 'risk' then '风险提醒'
+                       else '注意事项' end || '「' || new.title || '」';
+        else v_sum := v_name || ' 新增了一条记录';
+      end case;
+    when 'UPDATE' then
+      case v_ent
+        when 'materials' then
+          if new.procurement_status is distinct from old.procurement_status then
+            v_sum := v_name || ' 将明细「' || new.name || '」的采购状态改为 '
+                     || public.procurement_status_cn(new.procurement_status);
+          elsif new.name is distinct from old.name then
+            v_sum := v_name || ' 更新明细「' || old.name || '」为「' || new.name || '」';
+          else v_sum := v_name || ' 更新明细「' || new.name || '」';
+          end if;
+        when 'expenses' then
+          v_sum := v_name || ' 修改支出「' || new.title || '」为 ¥' || trim_scale(new.amount);
+        when 'phases' then
+          if new.status is distinct from old.status then
+            v_sum := v_name || ' 将阶段「' || new.name || '」状态改为 '
+                     || public.phase_status_cn(new.status);
+          elsif new.actual_start_date is distinct from old.actual_start_date then
+            v_sum := v_name || ' 将阶段「' || new.name || '」的实际开工日改为 '
+                     || coalesce(new.actual_start_date::text, '未定');
+          else v_sum := v_name || ' 更新阶段「' || new.name || '」';
+          end if;
+        when 'phase_checklist_items' then
+          if new.status is distinct from old.status then
+            v_sum := v_name || ' 将「' || new.title || '」标记为 ' ||
+                     case new.status when 'done' then '已完成'
+                                     when 'skipped' then '已跳过' else '未完成' end;
+          else v_sum := v_name || ' 更新清单项「' || new.title || '」';
+          end if;
+        when 'project_members' then
+          if new.role is distinct from old.role then
+            v_sum := v_name || ' 将 ' || new.user_email || ' 的角色改为 ' || new.role;
+          end if;
+        else v_sum := v_name || ' 更新了一条记录';
+      end case;
+    when 'DELETE' then
+      case v_ent
+        when 'materials'  then v_sum := v_name || ' 删除明细「' || old.name || '」';
+        when 'expenses'   then v_sum := v_name || ' 删除支出「' || old.title || '」';
+        when 'phases'     then v_sum := v_name || ' 删除阶段「' || old.name || '」';
+        when 'phase_checklist_items' then v_sum := v_name || ' 删除清单项「' || old.title || '」';
+        when 'project_members' then v_sum := v_name || ' 移除成员 ' || old.user_email;
+        else v_sum := v_name || ' 删除了一条记录';
+      end case;
+  end case;
+
+  if v_sum is not null and v_pid is not null then
+    insert into public.activity_logs (project_id, actor_id, action, entity_type, entity_id, summary)
+    values (v_pid, v_actor, lower(tg_op), v_ent, coalesce(new.id, old.id), v_sum);
+  end if;
+
+  return coalesce(new, old);
+end; $$;
+
+-- ⑤ projects.owner_id 不可变更（转移所有权属二期功能）
+create or replace function public.protect_project_owner()
+returns trigger
+language plpgsql
+as $$
+begin
+  if new.owner_id is distinct from old.owner_id then
+    raise exception 'RENOVA_OWNER_IMMUTABLE';
+  end if;
+  return new;
+end; $$;
+
+drop trigger if exists trg_protect_project_owner on public.projects;
+create trigger trg_protect_project_owner
+  before update on public.projects
+  for each row execute function public.protect_project_owner();
 
 -- =====================================================================
 -- Renova · seed.sql（系统模板 + 系统类别，幂等可重复执行）
@@ -1282,13 +1479,13 @@ on conflict (id) do nothing;
 
 -- ---------- 系统阶段模板 ----------
 insert into public.phase_templates (id, name, description, is_system, default_duration_days, default_weight, sort_order) values
-  ('a0000000-0000-4000-8000-000000000001','拆改改造','墙体拆除、新建、铲墙皮、门窗改动与垃圾清运',7,5,10),
-  ('a0000000-0000-4000-8000-000000000002','水电改造','给排水、强弱电点位改造，是隐蔽工程的重中之重',15,20,20),
-  ('a0000000-0000-4000-8000-000000000003','泥瓦工程','防水、贴砖、找平，工期最长、最考验手艺',25,20,30),
-  ('a0000000-0000-4000-8000-000000000004','木工工程','吊顶、现场柜体、背景墙造型',15,15,40),
-  ('a0000000-0000-4000-8000-000000000005','油漆工程','墙面找平、乳胶漆/壁纸基层',15,15,50),
-  ('a0000000-0000-4000-8000-000000000006','主材安装','橱柜、门、地板、洁具、灯具、开关面板等集中安装',15,20,60),
-  ('a0000000-0000-4000-8000-000000000007','收尾验收','家具家电进场、开荒保洁、整体验收与整改',7,5,70)
+  ('a0000000-0000-4000-8000-000000000001','拆改改造','墙体拆除、新建、铲墙皮、门窗改动与垃圾清运',true,7,5,10),
+  ('a0000000-0000-4000-8000-000000000002','水电改造','给排水、强弱电点位改造，是隐蔽工程的重中之重',true,15,20,20),
+  ('a0000000-0000-4000-8000-000000000003','泥瓦工程','防水、贴砖、找平，工期最长、最考验手艺',true,25,20,30),
+  ('a0000000-0000-4000-8000-000000000004','木工工程','吊顶、现场柜体、背景墙造型',true,15,15,40),
+  ('a0000000-0000-4000-8000-000000000005','油漆工程','墙面找平、乳胶漆/壁纸基层',true,15,15,50),
+  ('a0000000-0000-4000-8000-000000000006','主材安装','橱柜、门、地板、洁具、灯具、开关面板等集中安装',true,15,20,60),
+  ('a0000000-0000-4000-8000-000000000007','收尾验收','家具家电进场、开荒保洁、整体验收与整改',true,7,5,70)
 on conflict (id) do nothing;
 
 -- ---------- 模板明细项 ----------
@@ -1348,7 +1545,6 @@ on conflict do nothing;
 
 -- =====================================================================
 -- 初始化自检：期望 public_policies=43  storage_policies=4  system_templates=7  system_categories=13
--- storage_policies 若为 0：SET ROLE 被拒，请到 Dashboard Storage 页手动加策略
 -- =====================================================================
 select
   (select count(*) from pg_policies where schemaname='public') as public_policies,

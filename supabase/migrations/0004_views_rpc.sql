@@ -92,6 +92,32 @@ select j.project_id, j.category_id, j.planned, j.actual,
             else null end as usage_rate
 from j
 join public.projects p on p.id = j.project_id;
+-- ---------- 总进度：单一算法入口，供 v_projects 与 get_dashboard 共用 ----------
+create or replace function public.calc_project_progress(p_project uuid)
+returns integer
+language sql stable security invoker
+set search_path = ''
+as $$
+  with vp as (
+    select coalesce(sum(weight * progress), 0) as wsum,
+           coalesce(sum(weight), 0)            as wtotal,
+           count(*)                            as phase_count,
+           coalesce(round(avg(progress)), 0)   as avg_progress
+    from public.v_phases
+    where project_id = p_project
+  )
+  select case
+    when vp.phase_count = 0 then 0
+    when pr.weight_mode = 'weighted' and vp.wtotal > 0
+      then round(vp.wsum / vp.wtotal)::int
+    else vp.avg_progress::int
+  end
+  from vp, public.projects pr
+  where pr.id = p_project;
+$$;
+comment on function public.calc_project_progress(uuid) is '项目总进度：按 projects.weight_mode 选择加权或平均，全站唯一口径';
+grant execute on function public.calc_project_progress(uuid) to anon, authenticated;
+
 -- ---------- v_projects：项目 + 我的角色 + 汇总 ----------
 create or replace view public.v_projects
 with (security_invoker = on) as
@@ -116,12 +142,7 @@ select
   p.*,
   public.project_role(p.id) as my_role,
   ( select count(*) from public.project_members pm where pm.project_id = p.id ) as member_count,
-  case
-    when vp.phase_count = 0 then 0
-    when p.weight_mode = 'weighted' and coalesce(vp.wtotal, 0) > 0
-      then round(vp.wsum / vp.wtotal)::int
-    else ( select round(avg(v.progress))::int from public.v_phases v where v.project_id = p.id )
-  end as total_progress,
+  public.calc_project_progress(p.id) as total_progress,
   coalesce(mat.planned_total, 0) as planned_total,
   coalesce(cost.actual_total, 0) as actual_total,
   coalesce(vp.any_delayed, false) as is_delayed
@@ -162,6 +183,7 @@ declare
   v_proj     public.projects%rowtype;
   v_tpl      record;
   v_phase_id uuid;
+  v_row      public.phases%rowtype;
 begin
   select * into v_proj from public.projects where id = p_project;
   if v_proj.id is null then
@@ -194,7 +216,8 @@ begin
     where i.template_id = v_tpl.id;
 
     v_next := v_next + 1;
-    return next (select * from public.phases where id = v_phase_id);
+    select * into v_row from public.phases where id = v_phase_id;
+    return next v_row;
   end loop;
 end;
 $$;
@@ -221,14 +244,10 @@ begin
   if v_proj.id is null then return '{}'::jsonb; end if;
 
   select jsonb_build_object(
-    'total', round(vp.wsum / nullif(vp.wtotal, 0))::int,
+    'total', public.calc_project_progress(p_project),
     'mode',  v_proj.weight_mode,
-    'phase_count', vp.phase_count
-  ) into v_total
-  from (
-    select sum(weight * progress) as wsum, sum(weight) as wtotal, count(*) as phase_count
-    from public.v_phases where project_id = p_project
-  ) vp;
+    'phase_count', (select count(*) from public.v_phases where project_id = p_project)
+  ) into v_total;
 
   select coalesce(jsonb_agg(jsonb_build_object(
     'id', v.id, 'name', v.name, 'status', v.status,
