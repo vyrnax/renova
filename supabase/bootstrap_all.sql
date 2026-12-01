@@ -1,7 +1,7 @@
 -- =====================================================================
 -- Renova 装修进度管理 · 一次性初始化脚本(0001~0006 + seed 合并版)
 -- =====================================================================
--- 第 0 步 · 安全重置：清掉上次报错残留的半成品对象
+-- 第 0 步 · 安全重置
 drop schema if exists public cascade;
 create schema public;
 grant usage on schema public to anon, authenticated, service_role;
@@ -1202,7 +1202,7 @@ grant execute on function public.bucket_project_id(text) to anon, authenticated,
 do $$
 begin
   begin
-    set role supabase_storage_admin;
+    execute 'set role supabase_storage_admin';
     execute $p$ drop policy if exists "renova_files_select" on storage.objects $p$;
     execute $p$
       create policy "renova_files_select" on storage.objects for select
@@ -1233,10 +1233,10 @@ begin
         using ( bucket_id = 'project-files'
                 and public.can_edit(public.bucket_project_id(name)) )
     $p$;
-    reset role;
+    execute 'reset role';
   exception when others then
     -- 子事务回滚会自动恢复角色；这里仅提示
-    reset role;
+    execute 'reset role';
     raise notice 'RENOVA-STORAGE-POLICY-SKIP: %', sqlerrm;
   end;
 end $$;
