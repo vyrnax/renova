@@ -1,11 +1,18 @@
 import type { HTMLAttributes } from 'react';
-import { cn } from '@/lib/utils';
-import { statusTone } from '@/lib/utils';
+import { cn, statusTone } from '@/lib/utils';
 
-/** 状态徽标：tone 由 statusTone 映射 */
-export function Badge({ code, text, className, ...props }: HTMLAttributes<HTMLSpanElement> & { code: string; text: string }) {
+/** 状态徽标：低饱和底色 + 圆点，安静但可辨 */
+export function Badge({ code, text, className, dot, ...props }: HTMLAttributes<HTMLSpanElement> & { code: string; text: string; dot?: boolean }) {
   return (
-    <span className={cn('inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium', statusTone[code] ?? 'bg-slate-100 text-slate-600', className)} {...props}>
+    <span
+      className={cn(
+        'inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium leading-4',
+        statusTone[code] ?? 'bg-stone-100 text-stone-500',
+        className,
+      )}
+      {...props}
+    >
+      {dot !== false && <span className="h-1 w-1 shrink-0 rounded-full bg-current opacity-70" />}
       {text}
     </span>
   );

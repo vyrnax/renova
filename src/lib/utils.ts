@@ -18,22 +18,28 @@ export function friendlyError(e: unknown): string {
   return msg || '操作失败，请重试';
 }
 
-/** 状态徽标颜色（与 label 配套） */
+/**
+ * 状态色板（低饱和、暖底）：与 index.css 的 stone 体系同源。
+ * 进行中=墨青，完成=苔绿，延期=砖红，暂停=黄铜，中性=石灰。
+ */
 export const statusTone: Record<string, string> = {
-  not_started: 'bg-slate-100 text-slate-600',
-  in_progress: 'bg-blue-50 text-blue-700',
-  paused: 'bg-amber-50 text-amber-700',
+  not_started: 'bg-stone-100 text-stone-500',
+  in_progress: 'bg-teal-50 text-teal-700',
+  paused: 'bg-primary-50 text-primary-700',
   completed: 'bg-emerald-50 text-emerald-700',
-  delayed: 'bg-red-50 text-red-700',
-  to_select: 'bg-slate-100 text-slate-600',
+  delayed: 'bg-red-50 text-red-600',
+  to_select: 'bg-stone-100 text-stone-500',
   selected: 'bg-sky-50 text-sky-700',
-  ordered: 'bg-violet-50 text-violet-700',
+  ordered: 'bg-indigo-50 text-indigo-700',
   arrived: 'bg-teal-50 text-teal-700',
   installed: 'bg-emerald-50 text-emerald-700',
-  cancelled: 'bg-slate-100 text-slate-400 line-through',
-  pending: 'bg-amber-50 text-amber-700',
+  cancelled: 'bg-stone-100 text-stone-400 line-through',
+  pending: 'bg-primary-50 text-primary-700',
   done: 'bg-emerald-50 text-emerald-700',
-  skipped: 'bg-slate-100 text-slate-400',
-  contractor: 'bg-slate-100 text-slate-600',
-  self: 'bg-primary-100 text-primary-700',
+  skipped: 'bg-stone-100 text-stone-400',
+  contractor: 'bg-stone-100 text-stone-500',
+  self: 'bg-primary-50 text-primary-700',
+  high: 'bg-red-50 text-red-600',
+  warn: 'bg-primary-50 text-primary-700',
+  info: 'bg-stone-100 text-stone-500',
 };

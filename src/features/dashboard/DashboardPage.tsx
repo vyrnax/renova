@@ -1,119 +1,147 @@
-import { Link, useNavigate, useParams } from 'react-router-dom';
-import { AlertTriangle, CheckSquare, Wallet, ChevronRight } from 'lucide-react';
+import { Link, useNavigate, useParams, useOutletContext } from 'react-router-dom';
+import { AlertTriangle, ArrowUpRight, CircleAlert, PauseCircle } from 'lucide-react';
 import { useDashboard } from '@/hooks/queries';
 import { ProgressRing } from './ProgressRing';
 import { Card, CardHeader } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { ProgressBar, Skeleton } from '@/components/ui/misc';
 import { fmtMoney } from '@/lib/format';
-import { label, PROCUREMENT_STATUS } from '@/lib/dict';
+import { cn } from '@/lib/utils';
+import type { ProjectRow } from '@/types';
 
-/** 仪表盘：总进度 / 阶段进度条 / 预算概览 / 风险 / 待办 / 动态（计划书 3.1） */
+/**
+ * 仪表盘：一屏回答「到哪了 / 花超没 / 哪里拖 / 现在做什么」。
+ * 桌面双栏网格（左=进度主线，右=钱的账户），移动单列按重要性堆叠。
+ */
 export default function DashboardPage() {
   const { pid = '' } = useParams();
+  const { project } = useOutletContext<{ project: ProjectRow }>();
   const nav = useNavigate();
   const { data, isLoading } = useDashboard(pid || null);
 
   if (isLoading || !data) {
-    return <div className="space-y-4"><Skeleton className="h-40" /><Skeleton className="h-56" /><Skeleton className="h-44" /></div>;
+    return <div className="grid gap-4 lg:grid-cols-12"><Skeleton className="h-40 lg:col-span-12" /><Skeleton className="h-72 lg:col-span-7" /><Skeleton className="h-72 lg:col-span-5" /></div>;
   }
 
   const b = data.budget;
-  const remaining = b.total_budget - b.actual;
+  const spent = Number(b.actual);
+  const budget = Number(b.total_budget);
+  const remaining = budget - spent;
+  const usedPct = budget > 0 ? Math.min(100, (spent / budget) * 100) : 0;
   const current = data.phases.find((p) => p.status === 'in_progress') ?? data.phases.find((p) => p.status !== 'completed');
+  const delayed = data.phases.filter((p) => p.is_delayed).length;
+  const overCats = b.by_category.filter((c) => (c.usage_rate ?? 0) > 100).length;
 
   return (
-    <div className="space-y-4">
-      {/* 总进度 */}
-      <Card>
-        <div className="flex items-center gap-5">
-          <ProgressRing value={data.total.total} />
-          <div className="min-w-0 flex-1">
-            <p className="text-sm text-slate-500">{data.project.name}</p>
-            <p className="mt-1 truncate text-lg font-semibold">
-              {current ? (<>当前阶段：<Link className="text-primary-600" to={`phases/${current.id}`}>{current.name}</Link></>) : '全部阶段已完成'}
+    <div className="grid gap-4 lg:grid-cols-12">
+      {/* ---- 首屏主卡：总进度 + 关键数字 ---- */}
+      <Card className="p-5 lg:col-span-12 lg:p-6">
+        <div className="flex flex-col items-center gap-6 sm:flex-row sm:gap-8">
+          <ProgressRing value={data.total.total} size={112} done={data.total.total >= 100} className="sm:hidden" />
+            <ProgressRing value={data.total.total} size={132} done={data.total.total >= 100} className="hidden sm:block" />
+          <div className="min-w-0 flex-1 self-stretch">
+            <p className="text-xs tracking-widest text-stone-400 uppercase">
+              {data.project.name}
             </p>
-            <p className="mt-1 text-xs text-slate-400">
-              {data.total.phase_count} 个阶段 · 共 {data.phases.filter((p) => p.is_delayed).length === 0 ? '无延期' : `${data.phases.filter((p) => p.is_delayed).length} 个延期`}
-              {data.project.expected_end_date && <> · 预计完工 {data.project.expected_end_date}</>}
+            <p className="mt-1.5 truncate text-2xl font-bold tracking-tight">
+              {current
+                ? <Link className="hover:text-primary-600" to={`phases/${current.id}`}>{current.name}</Link>
+                : '全部阶段已完成'}
             </p>
+            {current && (
+              <div className="mt-3 max-w-xs"><ProgressBar value={current.progress} /></div>
+            )}
+            <div className="mt-5 grid grid-cols-3 gap-px overflow-hidden rounded-lg bg-stone-200">
+              <Stat label="已支出" value={fmtMoney(spent)} sub={budget > 0 ? `${usedPct.toFixed(0)}% 预算` : undefined} />
+              <Stat label="剩余" value={fmtMoney(remaining)} tone={remaining < 0 ? 'text-red-600' : undefined} sub={budget > 0 ? `共 ${fmtMoney(budget)}` : undefined} />
+              <Stat label="待办" value={`${data.todos.length}`} sub={delayed > 0 ? `${delayed} 个延期` : undefined} tone={delayed > 0 ? 'text-red-600' : undefined} />
+            </div>
+            {data.project.expected_end_date && (
+              <p className="mt-3 text-xs text-stone-400">
+                合同预计完工 {data.project.expected_end_date}
+                {project.is_delayed && <span className="ml-2 text-red-500">· 已超出</span>}
+              </p>
+            )}
           </div>
         </div>
       </Card>
 
-      {/* 阶段进度 */}
-      <Card>
-        <CardHeader title="阶段进度" extra={<Link className="text-xs text-primary-600" to="phases">全部阶段 <ChevronRight className="inline" size={14} /></Link>} />
-        <div className="space-y-3">
+      {/* ---- 左：阶段进度主线 ---- */}
+      <Card className="p-5 lg:col-span-7">
+        <CardHeader title="阶段进度" extra={<Link className="flex items-center gap-0.5 text-xs text-stone-400 hover:text-stone-800" to="phases">全部<ArrowUpRight size={12} /></Link>} />
+        <div className="space-y-3.5">
           {data.phases.map((p) => (
-            <button key={p.id} className="block w-full text-left" onClick={() => nav(`phases/${p.id}`)}>
-              <div className="mb-1 flex items-center justify-between text-sm">
-                <span className="flex items-center gap-2 truncate">
-                  {p.name}
-                  {p.is_delayed && <span className="rounded-full bg-red-50 px-1.5 text-[11px] text-red-600">延期{p.days_left !== null && ` ${-p.days_left} 天`}</span>}
-                  {p.self_purchase_pending_count > 0 && <span className="rounded-full bg-primary-50 px-1.5 text-[11px] text-primary-700">采购 {p.self_purchase_pending_count}</span>}
+            <button key={p.id} className="group block w-full text-left" onClick={() => nav(`phases/${p.id}`)}>
+              <div className="mb-1.5 flex items-baseline justify-between gap-2">
+                <span className="flex min-w-0 items-baseline gap-2">
+                  <span className="truncate text-[13px] font-medium text-stone-800 group-hover:text-primary-700">{p.name}</span>
+                  {p.is_delayed && <Badge code="delayed" text={`超期 ${p.days_left !== null ? -p.days_left : '?'} 天`} />}
+                  {p.status === 'paused' && <Badge code="paused" text="暂停" />}
                 </span>
-                <span className="shrink-0 text-xs text-slate-400">{p.progress}%</span>
+                <span className="shrink-0 text-xs tabular-nums text-stone-400">{p.progress}%</span>
               </div>
-              <ProgressBar value={p.progress} tone={p.is_delayed ? 'bg-red-400' : undefined} />
+              <ProgressBar value={p.progress} tone={p.is_delayed ? 'bg-red-400' : p.progress >= 100 ? 'bg-teal-600' : undefined} />
             </button>
           ))}
+          {!data.phases.length && <p className="py-6 text-center text-sm text-stone-400">还没有阶段，先去项目设置套用模板</p>}
         </div>
       </Card>
 
-      {/* 预算概览 */}
-      <Card>
-        <CardHeader title="预算与支出" extra={<Link className="text-xs text-primary-600" to="budget">明细 <ChevronRight className="inline" size={14} /></Link>} />
-        <div className="mb-3 grid grid-cols-3 gap-2 text-center">
-          <div><p className="text-xs text-slate-400">总预算</p><p className="font-semibold">{fmtMoney(b.total_budget)}</p></div>
-          <div><p className="text-xs text-slate-400">已支出</p><p className="font-semibold text-primary-600">{fmtMoney(b.actual)}</p></div>
-          <div><p className="text-xs text-slate-400">剩余</p><p className={`font-semibold ${remaining < 0 ? 'text-red-500' : ''}`}>{fmtMoney(remaining)}</p></div>
+      {/* ---- 右：预算构成 ---- */}
+      <Card className="p-5 lg:col-span-5">
+        <CardHeader title="预算构成" extra={<Link className="flex items-center gap-0.5 text-xs text-stone-400 hover:text-stone-800" to="budget">分析<ArrowUpRight size={12} /></Link>} />
+        {/* 总量条 */}
+        <div className="mb-5">
+          <div className="flex h-7 w-full items-center overflow-hidden rounded-lg bg-stone-100">
+            <div className="h-full bg-stone-800 transition-[width] duration-700" style={{ width: `${Math.max(2, usedPct)}%` }} />
+          </div>
+          <div className="mt-2 flex justify-between text-xs">
+            <span className="text-stone-500">已用 <b className="tabular-nums text-stone-900">{fmtMoney(spent)}</b></span>
+            <span className="text-stone-400">预算 <b className="tabular-nums">{fmtMoney(budget)}</b></span>
+          </div>
         </div>
-        <div className="space-y-2">
-          {b.by_category.slice(0, 5).map((c) => (
-            <div key={c.category_name}>
-              <div className="flex justify-between text-xs text-slate-500">
-                <span>{c.category_name}</span><span>{fmtMoney(c.actual)} / {fmtMoney(c.planned)}</span>
-              </div>
-              <div className="mt-0.5 flex items-center gap-1">
-                <ProgressBar value={Math.min(100, c.usage_rate ?? (c.planned > 0 ? (c.actual / c.planned) * 100 : 0))} tone={(c.usage_rate ?? 0) > 100 ? 'bg-red-500' : 'bg-blue-400'} />
-                {(c.usage_rate ?? 0) > 100 && <span className="shrink-0 text-[11px] text-red-500">超支</span>}
-              </div>
-            </div>
-          ))}
-          {b.by_category.length === 0 && <p className="text-xs text-slate-400">暂无预算数据，去「明细」添加材料或在设置里设总预算</p>}
-        </div>
-      </Card>
-
-      {/* 风险 */}
-      {data.risks.length > 0 && (
-        <Card className="border-amber-200 bg-amber-50/50">
-          <CardHeader title={<span className="flex items-center gap-1.5"><AlertTriangle size={15} className="text-amber-600" />风险提示</span>} />
-          <ul className="space-y-2">
-            {data.risks.map((r, i) => (
-              <li key={i} className="flex items-start justify-between gap-2 text-sm">
-                <span className="min-w-0"><Badge code={r.kind === 'over_budget' ? 'delayed' : 'paused'} text={r.level === 'high' ? '高' : '提醒'} /> <span className="ml-1.5 font-medium">{r.title}</span></span>
-                <span className="shrink-0 text-xs text-slate-500">{r.detail}</span>
-              </li>
-            ))}
-          </ul>
-        </Card>
-      )}
-
-      {/* 待办 */}
-      <Card>
-        <CardHeader title={<span className="flex items-center gap-1.5"><CheckSquare size={15} className="text-blue-600" />待办事项</span>} extra={<Link className="text-xs text-primary-600" to="todos">全部 <ChevronRight className="inline" size={14} /></Link>} />
-        {data.todos.length === 0 ? (
-          <p className="py-2 text-center text-sm text-slate-400">太棒了，暂无待办</p>
-        ) : (
-          <ul className="divide-y divide-slate-50">
-            {data.todos.slice(0, 6).map((t) => (
-              <li key={t.kind + t.id}>
-                <button className="flex w-full items-center justify-between gap-2 py-2 text-left text-sm" onClick={() => nav(`phases/${t.phase_id}?tab=${t.kind === 'purchase' || t.kind === 'pending_owner' ? 'items' : 'plan'}`)}>
-                  <span className="min-w-0 truncate">
-                    <span className="mr-1.5 text-xs text-slate-400">{t.phase_name}</span>{t.title}
+        {/* 分类占比条 */}
+        <div className="space-y-3">
+          {b.by_category.slice(0, 6).map((c) => {
+            const rate = c.usage_rate ?? (Number(c.planned) > 0 ? (Number(c.actual) / Number(c.planned)) * 100 : 0);
+            const over = rate > 100;
+            return (
+              <div key={c.category_name}>
+                <div className="mb-1 flex items-baseline justify-between text-xs">
+                  <span className="text-stone-600">{c.category_name}</span>
+                  <span className={cn('tabular-nums', over ? 'font-semibold text-red-600' : 'text-stone-400')}>
+                    {fmtMoney(c.actual)}{Number(c.planned) > 0 && <span className="text-stone-300"> / {fmtMoney(c.planned)}</span>}
                   </span>
-                  <span className="shrink-0 text-xs text-slate-400">{t.procurement_status ? label(PROCUREMENT_STATUS, t.procurement_status) : (t.kind === 'acceptance' ? '验收' : '待定')}</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <ProgressBar value={Math.min(100, rate)} tone={over ? 'bg-red-500' : 'bg-stone-400'} />
+                  <span className={cn('w-9 shrink-0 text-right text-[11px] tabular-nums', over ? 'font-medium text-red-600' : 'text-stone-300')}>{rate ? `${rate.toFixed(0)}%` : '-'}</span>
+                </div>
+              </div>
+            );
+          })}
+          {!b.by_category.length && <p className="py-4 text-center text-xs text-stone-400">暂无数据 · 去阶段明细添加材料或在设置填总预算</p>}
+        </div>
+      </Card>
+
+      {/* ---- 风险 ---- */}
+      <Card className={cn('p-5 lg:col-span-5', data.risks.length > 0 && overCats > 0 ? 'border-red-200' : data.risks.length > 0 && 'border-primary-200')}>
+        <CardHeader title={<span className="flex items-center gap-1.5"><AlertTriangle size={14} className="text-primary-600" />风险把控</span>}
+          extra={<span className="text-xs tabular-nums text-stone-400">{data.risks.length}</span>} />
+        {data.risks.length === 0 ? (
+          <p className="py-3 text-center text-xs text-stone-400">一切在控，暂无风险</p>
+        ) : (
+          <ul className="space-y-2.5">
+            {data.risks.slice(0, 6).map((r, i) => (
+              <li key={i}>
+                <button className="flex w-full items-start gap-2 text-left" onClick={() => r.phase_id && nav(`phases/${r.phase_id}`)}>
+                  <span className="mt-1 shrink-0">
+                    {r.level === 'high' ? <CircleAlert size={13} className="text-red-500" /> : r.level === 'warn' ? <AlertTriangle size={13} className="text-primary-600" /> : <PauseCircle size={13} className="text-stone-400" />}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[13px] font-medium text-stone-800">{r.title}</span>
+                    <span className="block truncate text-xs text-stone-400">{r.detail}</span>
+                  </span>
                 </button>
               </li>
             ))}
@@ -121,17 +149,54 @@ export default function DashboardPage() {
         )}
       </Card>
 
-      {/* 动态 */}
+      {/* ---- 待办 ---- */}
+      <Card className="p-5 lg:col-span-7">
+        <CardHeader title="待办提醒" extra={<Link className="flex items-center gap-0.5 text-xs text-stone-400 hover:text-stone-800" to="todos">全部<ArrowUpRight size={12} /></Link>} />
+        {data.todos.length === 0 ? (
+          <p className="py-3 text-center text-xs text-stone-400">没有待办，可以歇会儿</p>
+        ) : (
+          <ul className="-my-1 divide-y divide-stone-100">
+            {data.todos.slice(0, 6).map((t) => (
+              <li key={t.kind + t.id}>
+                <button className="group flex w-full items-center gap-3 py-2.5 text-left" onClick={() => nav(`phases/${t.phase_id}?tab=${t.kind === 'acceptance' ? 'plan' : 'items'}`)}>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[13px] text-stone-700 group-hover:text-stone-900">{t.title}</span>
+                    <span className="text-xs text-stone-400">{t.phase_name}</span>
+                  </span>
+                  <Badge code={t.kind === 'acceptance' ? 'in_progress' : t.kind === 'purchase' ? 'self' : 'pending'}
+                    text={t.kind === 'acceptance' ? '验收' : t.kind === 'purchase' ? '待购' : '归属待定'} />
+                  <ArrowUpRight size={13} className="shrink-0 text-stone-200 group-hover:text-stone-500" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+
+      {/* ---- 动态 ---- */}
       {data.activities.length > 0 && (
-        <Card>
-          <CardHeader title={<span className="flex items-center gap-1.5"><Wallet size={15} className="text-slate-500" />项目动态</span>} />
-          <ul className="space-y-1.5 text-xs text-slate-500">
-            {data.activities.slice(0, 8).map((a) => (
-              <li key={a.id} className="truncate">{a.summary} <span className="text-slate-300">{new Date(a.created_at).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</span></li>
+        <Card className="p-5 lg:col-span-12">
+          <CardHeader title="项目动态" />
+          <ul className="grid gap-x-8 gap-y-1.5 sm:grid-cols-2">
+            {data.activities.slice(0, 10).map((a) => (
+              <li key={a.id} className="flex items-baseline gap-2 text-xs">
+                <span className="shrink-0 tabular-nums text-stone-300">{new Date(a.created_at).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })}</span>
+                <span className="min-w-0 flex-1 truncate text-stone-500">{a.summary}</span>
+              </li>
             ))}
           </ul>
         </Card>
       )}
+    </div>
+  );
+}
+
+function Stat({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: string }) {
+  return (
+    <div className="bg-white px-3 py-2.5 text-center">
+      <p className="text-[11px] tracking-wide text-stone-400">{label}</p>
+      <p className={cn('mt-1 text-[15px] font-bold tabular-nums', tone ?? 'text-stone-900')}>{value}</p>
+      {sub && <p className="mt-0.5 text-[11px] text-stone-300">{sub}</p>}
     </div>
   );
 }
