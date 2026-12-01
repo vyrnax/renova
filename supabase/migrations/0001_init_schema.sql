@@ -162,6 +162,23 @@ create table public.materials (
 );
 comment on table public.materials is '明细/采购合一表;实际金额不入库，由 expenses 派生（见 v_materials）';
 
+-- ---------- 项目文件（图纸/照片，文件本体在 Storage） ----------
+create table public.project_files (
+  id          uuid primary key default gen_random_uuid(),
+  project_id  uuid not null references public.projects (id) on delete cascade,
+  phase_id    uuid references public.phases (id) on delete cascade,
+  file_type   public.file_type not null default 'other',
+  storage_path text not null,
+  file_name   text not null,
+  mime_type   text,
+  size_bytes  bigint check (size_bytes >= 0),
+  notes       text,
+  uploaded_by uuid references auth.users (id) on delete set null,
+  created_at  timestamptz not null default now()
+);
+comment on table public.project_files is 'Storage 文件元信息;本体存私有桶 project-files';
+
+-- ---------- 协作活动日志 ----------
 -- ---------- 支出流水（实际支出的唯一口径） ----------
 create table public.expenses (
   id              uuid primary key default gen_random_uuid(),
@@ -182,23 +199,6 @@ create table public.expenses (
 );
 comment on table public.expenses is '支出流水：人工费/设计费/材料费等一切真实花费';
 
--- ---------- 项目文件（图纸/照片，文件本体在 Storage） ----------
-create table public.project_files (
-  id          uuid primary key default gen_random_uuid(),
-  project_id  uuid not null references public.projects (id) on delete cascade,
-  phase_id    uuid references public.phases (id) on delete cascade,
-  file_type   public.file_type not null default 'other',
-  storage_path text not null,
-  file_name   text not null,
-  mime_type   text,
-  size_bytes  bigint check (size_bytes >= 0),
-  notes       text,
-  uploaded_by uuid references auth.users (id) on delete set null,
-  created_at  timestamptz not null default now()
-);
-comment on table public.project_files is 'Storage 文件元信息;本体存私有桶 project-files';
-
--- ---------- 协作活动日志 ----------
 create table public.activity_logs (
   id          uuid primary key default gen_random_uuid(),
   project_id  uuid not null references public.projects (id) on delete cascade,

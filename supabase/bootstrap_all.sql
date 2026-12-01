@@ -1,17 +1,12 @@
 -- =====================================================================
--- 第 0 步 · 安全重置：清掉可能残留的半成品对象（库原本是空的，无数据损失）
--- 若你的库确认完全干净，这段报错也无妨，可忽略继续
+-- Renova 装修进度管理 · 一次性初始化脚本(0001~0006 + seed 合并版)
 -- =====================================================================
+-- 第 0 步 · 安全重置：清掉上次报错残留的半成品对象
 drop schema if exists public cascade;
 create schema public;
 grant usage on schema public to anon, authenticated, service_role;
-alter default privileges in schema public grant all on tables    to postgres, anon, authenticated, service_role;
-alter default privileges in schema public grant all on functions to postgres, anon, authenticated;
-alter default privileges in schema public grant all on sequences to postgres, anon, authenticated;
--- =====================================================================
--- Renova 装修进度管理 · 一次性初始化脚本(0001~0006 + seed 合并版)
--- 用法: Supabase Dashboard -> SQL Editor -> 整体粘贴运行
--- =====================================================================
+alter default privileges in schema public grant all on tables to postgres, anon, authenticated, service_role;
+
 -- =====================================================================
 -- Renova 装修进度管理 · 0001_init_schema.sql
 -- 枚举类型 / 表结构 / 约束 / 索引
@@ -176,6 +171,23 @@ create table public.materials (
 );
 comment on table public.materials is '明细/采购合一表;实际金额不入库，由 expenses 派生（见 v_materials）';
 
+-- ---------- 项目文件（图纸/照片，文件本体在 Storage） ----------
+create table public.project_files (
+  id          uuid primary key default gen_random_uuid(),
+  project_id  uuid not null references public.projects (id) on delete cascade,
+  phase_id    uuid references public.phases (id) on delete cascade,
+  file_type   public.file_type not null default 'other',
+  storage_path text not null,
+  file_name   text not null,
+  mime_type   text,
+  size_bytes  bigint check (size_bytes >= 0),
+  notes       text,
+  uploaded_by uuid references auth.users (id) on delete set null,
+  created_at  timestamptz not null default now()
+);
+comment on table public.project_files is 'Storage 文件元信息;本体存私有桶 project-files';
+
+-- ---------- 协作活动日志 ----------
 -- ---------- 支出流水（实际支出的唯一口径） ----------
 create table public.expenses (
   id              uuid primary key default gen_random_uuid(),
@@ -196,23 +208,6 @@ create table public.expenses (
 );
 comment on table public.expenses is '支出流水：人工费/设计费/材料费等一切真实花费';
 
--- ---------- 项目文件（图纸/照片，文件本体在 Storage） ----------
-create table public.project_files (
-  id          uuid primary key default gen_random_uuid(),
-  project_id  uuid not null references public.projects (id) on delete cascade,
-  phase_id    uuid references public.phases (id) on delete cascade,
-  file_type   public.file_type not null default 'other',
-  storage_path text not null,
-  file_name   text not null,
-  mime_type   text,
-  size_bytes  bigint check (size_bytes >= 0),
-  notes       text,
-  uploaded_by uuid references auth.users (id) on delete set null,
-  created_at  timestamptz not null default now()
-);
-comment on table public.project_files is 'Storage 文件元信息;本体存私有桶 project-files';
-
--- ---------- 协作活动日志 ----------
 create table public.activity_logs (
   id          uuid primary key default gen_random_uuid(),
   project_id  uuid not null references public.projects (id) on delete cascade,
