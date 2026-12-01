@@ -1,0 +1,1303 @@
+-- =====================================================================
+-- Renova 装修进度管理 · 一次性初始化脚本(0001~0006 + seed 合并版)
+-- 用法: Supabase Dashboard -> SQL Editor -> 整体粘贴运行
+-- 若中途失败: 先执行 drop schema public cascade; create schema public; grant usage on schema public to anon, authenticated; 再重跑
+-- =====================================================================
+-- =====================================================================
+-- Renova 装修进度管理 · 0001_init_schema.sql
+-- 枚举类型 / 表结构 / 约束 / 索引
+-- 前提：全新空数据库，按 0001 -> 0006 顺序执行，勿在 Studio 手改结构
+-- =====================================================================
+
+-- ---------- 枚举类型（英文 code，中文文案在前端 dict.ts 映射） ----------
+create type public.project_status as enum ('planning','in_progress','paused','completed','archived');
+create type public.phase_status as enum ('not_started','in_progress','paused','completed','delayed');
+create type public.progress_source as enum ('auto','manual');
+create type public.progress_mode as enum ('include_start_day','exclude_start_day');
+create type public.weight_mode as enum ('weighted','average');
+create type public.member_role as enum ('admin','editor','viewer');
+create type public.procurement_type as enum ('contractor','self','pending');
+create type public.procurement_status as enum ('to_select','selected','ordered','arrived','installed','cancelled');
+create type public.checklist_item_type as enum ('key_point','precondition','notice','risk','acceptance');
+create type public.checklist_status as enum ('pending','done','skipped');
+create type public.file_type as enum ('design','render','construction','site_photo','contract','quote','receipt','other');
+create type public.payment_method as enum ('cash','wechat','alipay','card','loan','other');
+create type public.category_kind as enum ('material','expense','both');
+
+-- ---------- 用户档案 ----------
+create table public.profiles (
+  id           uuid primary key references auth.users (id) on delete cascade,
+  display_name text not null default '',
+  avatar_url   text,
+  created_at   timestamptz not null default now(),
+  updated_at   timestamptz not null default now()
+);
+comment on table public.profiles is '用户档案，注册时由触发器自动创建';
+
+-- ---------- 装修项目 ----------
+create table public.projects (
+  id                uuid primary key default gen_random_uuid(),
+  owner_id          uuid not null references auth.users (id) on delete cascade,
+  name              text not null check (char_length(name) between 1 and 100),
+  address           text,
+  total_budget      numeric(12,2) not null default 0 check (total_budget >= 0),
+  start_date        date,
+  expected_end_date date,
+  status            public.project_status not null default 'planning',
+  progress_mode     public.progress_mode  not null default 'include_start_day',
+  weight_mode       public.weight_mode    not null default 'weighted',
+  created_at        timestamptz not null default now(),
+  updated_at        timestamptz not null default now()
+);
+comment on table public.projects is '装修项目（一套房/一个工程）';
+
+-- ---------- 项目成员（邮箱预授权 + 注册后触发器回填 user_id） ----------
+create table public.project_members (
+  id         uuid primary key default gen_random_uuid(),
+  project_id uuid not null references public.projects (id) on delete cascade,
+  user_email text not null check (user_email = lower(user_email)),
+  user_id    uuid references auth.users (id) on delete set null,
+  role       public.member_role not null default 'viewer',
+  invited_by uuid references auth.users (id) on delete set null,
+  created_at timestamptz not null default now(),
+  joined_at  timestamptz,
+  constraint project_members_unique_email unique (project_id, user_email)
+);
+comment on table public.project_members is '项目成员;user_id 为空表示"待注册"';
+
+-- ---------- 阶段模板（系统内置 + 用户自建） ----------
+create table public.phase_templates (
+  id                    uuid primary key default gen_random_uuid(),
+  name                  text not null,
+  description           text,
+  is_system             boolean not null default false,
+  owner_id              uuid references auth.users (id) on delete cascade,
+  default_duration_days integer check (default_duration_days > 0),
+  default_weight        numeric(5,2) check (default_weight >= 0),
+  sort_order            integer not null default 0,
+  created_at            timestamptz not null default now(),
+  updated_at            timestamptz not null default now()
+);
+comment on table public.phase_templates is '阶段模板：is_system=true 为系统模板（只读），owner_id 为用户自建模板';
+
+create table public.phase_template_items (
+  id          uuid primary key default gen_random_uuid(),
+  template_id uuid not null references public.phase_templates (id) on delete cascade,
+  type        public.checklist_item_type not null,
+  title       text not null,
+  detail      text,
+  required    boolean not null default true,
+  sort_order  integer not null default 0
+);
+comment on table public.phase_template_items is '模板附带的方案要点/前置条件/注意事项/验收项';
+
+-- ---------- 类别（project_id 为空 = 系统类别） ----------
+create table public.categories (
+  id         uuid primary key default gen_random_uuid(),
+  project_id uuid references public.projects (id) on delete cascade,
+  name       text not null,
+  kind       public.category_kind not null default 'both',
+  sort_order integer not null default 0,
+  created_at timestamptz not null default now()
+);
+comment on table public.categories is '预算/支出类别;project_id 为空表示全局系统类别';
+
+-- ---------- 装修阶段 ----------
+create table public.phases (
+  id                    uuid primary key default gen_random_uuid(),
+  project_id            uuid not null references public.projects (id) on delete cascade,
+  name                  text not null check (char_length(name) between 1 and 100),
+  description           text,
+  scope                 text,
+  status                public.phase_status   not null default 'not_started',
+  planned_start_date    date,
+  actual_start_date     date,
+  planned_duration_days integer check (planned_duration_days > 0),
+  weight                numeric(5,2) not null default 0 check (weight >= 0),
+  progress_source       public.progress_source not null default 'auto',
+  manual_progress       integer check (manual_progress between 0 and 100),
+  sort_order            integer not null default 0,
+  created_at            timestamptz not null default now(),
+  updated_at            timestamptz not null default now(),
+  created_by            uuid references auth.users (id) on delete set null
+);
+comment on table public.phases is '装修阶段（拆改/水电/泥瓦…）;scope 存"工作范围"自由文本';
+
+-- ---------- 阶段清单项（方案要点/前置条件/注意事项/风险/验收项） ----------
+create table public.phase_checklist_items (
+  id         uuid primary key default gen_random_uuid(),
+  project_id uuid not null references public.projects (id) on delete cascade,
+  phase_id   uuid not null references public.phases (id) on delete cascade,
+  title      text not null,
+  detail     text,
+  type       public.checklist_item_type not null default 'notice',
+  required   boolean not null default true,
+  status     public.checklist_status not null default 'pending',
+  sort_order integer not null default 0,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+-- ---------- 材料/家具/家电明细（含采购视图，唯一一张物品表） ----------
+create table public.materials (
+  id                 uuid primary key default gen_random_uuid(),
+  project_id         uuid not null references public.projects (id) on delete cascade,
+  phase_id           uuid not null references public.phases (id) on delete cascade,
+  name               text not null check (char_length(name) between 1 and 200),
+  category_id        uuid references public.categories (id) on delete set null,
+  brand_model        text,
+  spec               text,
+  quantity           numeric(10,2) check (quantity >= 0),
+  unit               text,
+  unit_price         numeric(12,2) check (unit_price >= 0),
+  budget_amount      numeric(12,2) not null default 0 check (budget_amount >= 0),
+  procurement_type   public.procurement_type   not null default 'pending',
+  procurement_status public.procurement_status not null default 'to_select',
+  supplier           text,
+  supplier_url       text,
+  order_date         date,
+  arrival_date       date,
+  install_date       date,
+  counts_in_budget   boolean not null default true,
+  notes              text,
+  sort_order         integer not null default 0,
+  created_at         timestamptz not null default now(),
+  updated_at         timestamptz not null default now(),
+  created_by         uuid references auth.users (id) on delete set null
+);
+comment on table public.materials is '明细/采购合一表;实际金额不入库，由 expenses 派生（见 v_materials）';
+
+-- ---------- 支出流水（实际支出的唯一口径） ----------
+create table public.expenses (
+  id              uuid primary key default gen_random_uuid(),
+  project_id      uuid not null references public.projects (id) on delete cascade,
+  phase_id        uuid references public.phases (id) on delete set null,
+  material_id     uuid references public.materials (id) on delete set null,
+  title           text not null check (char_length(title) between 1 and 200),
+  category_id     uuid references public.categories (id) on delete set null,
+  amount          numeric(12,2) not null check (amount > 0),
+  paid_date       date not null default current_date,
+  payment_method  public.payment_method not null default 'other',
+  supplier        text,
+  receipt_file_id uuid references public.project_files (id) on delete set null,
+  notes           text,
+  created_at      timestamptz not null default now(),
+  updated_at      timestamptz not null default now(),
+  created_by      uuid references auth.users (id) on delete set null
+);
+comment on table public.expenses is '支出流水：人工费/设计费/材料费等一切真实花费';
+
+-- ---------- 项目文件（图纸/照片，文件本体在 Storage） ----------
+create table public.project_files (
+  id          uuid primary key default gen_random_uuid(),
+  project_id  uuid not null references public.projects (id) on delete cascade,
+  phase_id    uuid references public.phases (id) on delete cascade,
+  file_type   public.file_type not null default 'other',
+  storage_path text not null,
+  file_name   text not null,
+  mime_type   text,
+  size_bytes  bigint check (size_bytes >= 0),
+  notes       text,
+  uploaded_by uuid references auth.users (id) on delete set null,
+  created_at  timestamptz not null default now()
+);
+comment on table public.project_files is 'Storage 文件元信息;本体存私有桶 project-files';
+
+-- ---------- 协作活动日志 ----------
+create table public.activity_logs (
+  id          uuid primary key default gen_random_uuid(),
+  project_id  uuid not null references public.projects (id) on delete cascade,
+  actor_id    uuid references auth.users (id) on delete set null,
+  action      text not null,
+  entity_type text not null,
+  entity_id   uuid,
+  summary     text not null,
+  created_at  timestamptz not null default now()
+);
+
+-- ---------- 索引（附录 B） ----------
+create index idx_projects_owner        on public.projects (owner_id);
+create index idx_projects_status       on public.projects (status);
+create index idx_members_project       on public.project_members (project_id);
+create index idx_members_user          on public.project_members (user_id);
+create index idx_members_email         on public.project_members (lower(user_email));
+create index idx_phases_project        on public.phases (project_id, sort_order);
+create index idx_phases_status         on public.phases (project_id, status);
+create index idx_checklist_project     on public.phase_checklist_items (project_id, type, status);
+create index idx_checklist_phase       on public.phase_checklist_items (phase_id);
+create index idx_materials_phase       on public.materials (project_id, phase_id, sort_order);
+create index idx_materials_proc        on public.materials (project_id, procurement_type, procurement_status);
+create index idx_materials_category    on public.materials (project_id, category_id);
+create index idx_expenses_date         on public.expenses (project_id, paid_date desc);
+create index idx_expenses_category     on public.expenses (project_id, category_id);
+create index idx_expenses_material     on public.expenses (material_id);
+create index idx_files_phase           on public.project_files (project_id, phase_id);
+create index idx_files_type            on public.project_files (project_id, file_type);
+create index idx_logs_project          on public.activity_logs (project_id, created_at desc);
+create index idx_templates_system      on public.phase_templates (is_system);
+create index idx_templates_owner       on public.phase_templates (owner_id);
+create index idx_categories_project    on public.categories (project_id, sort_order);
+
+-- =====================================================================
+-- Renova · 0002_rls_helpers.sql
+-- RLS 策略专用的辅助函数（必须 SECURITY DEFINER + STABLE，否则子表策略
+-- 查询 project_members 会触发自身策略 -> 无限递归）
+-- 注意：表启用 RLS 但不启用 FORCE，DEFINER 函数以属主(postgres)身份
+--       查询内部表，天然绕过 RLS，从根上杜绝递归。
+-- =====================================================================
+
+-- 当前登录用户邮箱（统一小写;未登录返回空串）
+create or replace function public.current_email()
+returns text
+language sql stable security definer
+set search_path = ''
+as $$
+  select lower(coalesce(auth.jwt() ->> 'email', ''));
+$$;
+comment on function public.current_email() is '当前用户邮箱（小写），供成员表按邮箱预授权匹配';
+
+-- 当前用户在项目中的角色：owner 视同 admin;非成员返回 null
+create or replace function public.project_role(p_project uuid)
+returns public.member_role
+language sql stable security definer
+set search_path = ''
+as $$
+  select case
+    when exists (
+      select 1 from public.projects pr
+      where pr.id = p_project
+        and pr.owner_id = (select auth.uid())
+    ) then 'admin'::public.member_role
+    else (
+      select pm.role
+      from public.project_members pm
+      where pm.project_id = p_project
+        and ( pm.user_id = (select auth.uid())
+              or pm.user_email = public.current_email() )
+      order by pm.joined_at nulls last
+      limit 1
+    )
+  end;
+$$;
+comment on function public.project_role(uuid) is '当前用户在指定项目中的角色（owner→admin，非成员→null）';
+
+-- 可见性：有任何角色即可见
+create or replace function public.can_view(p_project uuid)
+returns boolean
+language sql stable security definer
+set search_path = ''
+as $$
+  select public.project_role(p_project) is not null;
+$$;
+
+-- 可编辑：admin / editor
+create or replace function public.can_edit(p_project uuid)
+returns boolean
+language sql stable security definer
+set search_path = ''
+as $$
+  select public.project_role(p_project) in ('admin','editor');
+$$;
+
+-- 可管理（项目设置/成员）：仅 admin（owner 已在 project_role 中映射为 admin）
+create or replace function public.can_admin(p_project uuid)
+returns boolean
+language sql stable security definer
+set search_path = ''
+as $$
+  select public.project_role(p_project) = 'admin';
+$$;
+
+-- 两人是否同处一个我可见的项目（供 profiles 策略使用，避免直接查成员表递归）
+create or replace function public.shares_project(p_user uuid)
+returns boolean
+language sql stable security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1 from public.projects pr
+    where pr.owner_id = p_user and public.can_view(pr.id)
+  ) or exists (
+    select 1 from public.project_members pm
+    where pm.user_id = p_user and public.can_view(pm.project_id)
+  );
+$$;
+
+-- 阶段进度计算（口径见计划书 6.1，示例：11-01 开工工期 10 天，
+-- 含开始当天 11-05 = 50%，不含开始当天 11-05 = 40%）
+create or replace function public.calc_phase_progress(
+  p_status   public.phase_status,
+  p_source   public.progress_source,
+  p_manual   integer,
+  p_start    date,
+  p_duration integer,
+  p_mode     public.progress_mode,
+  p_today    date
+)
+returns integer
+language sql immutable
+set search_path = ''
+as $$
+  select case
+    when p_status = 'completed'   then 100
+    when p_status = 'not_started' then 0
+    when p_source = 'manual'      then greatest(0, least(100, coalesce(p_manual, 0)))
+    when p_start is null          then 0
+    when p_duration is null or p_duration <= 0 then 0
+    else greatest(0, least(100, round(
+      ( (p_today - p_start)
+        + case when p_mode = 'include_start_day' then 1 else 0 end
+      )::numeric * 100 / p_duration)))
+  end;
+$$;
+comment on function public.calc_phase_progress is '阶段进度 0-100，纯日期口径计算';
+
+-- 计划完工日（基准日 = coalesce(实际开始, 计划开始)）
+create or replace function public.calc_planned_end(
+  p_base_date date,
+  p_duration  integer,
+  p_mode      public.progress_mode
+)
+returns date
+language sql immutable
+set search_path = ''
+as $$
+  select case
+    when p_base_date is null or p_duration is null or p_duration <= 0 then null
+    else (p_base_date + case when p_mode = 'include_start_day' then p_duration - 1 else p_duration end)::date
+  end;
+$$;
+
+-- 权限授予：策略在 authenticated / anon / service_role 身份下都会被调用
+grant execute on function public.current_email()                          to anon, authenticated, service_role;
+grant execute on function public.project_role(uuid)                       to anon, authenticated, service_role;
+grant execute on function public.can_view(uuid)                           to anon, authenticated, service_role;
+grant execute on function public.can_edit(uuid)                           to anon, authenticated, service_role;
+grant execute on function public.can_admin(uuid)                          to anon, authenticated, service_role;
+grant execute on function public.shares_project(uuid)                     to anon, authenticated, service_role;
+grant execute on function public.calc_phase_progress(public.phase_status, public.progress_source, integer, date, integer, public.progress_mode, date) to anon, authenticated, service_role;
+grant execute on function public.calc_planned_end(date, integer, public.progress_mode) to anon, authenticated, service_role;
+
+-- =====================================================================
+-- Renova · 0003_policies.sql
+-- 全部表启用 RLS（默认拒绝），按计划书 5.1 策略矩阵逐表建策略
+-- 注意：只 ENABLE 不 FORCE —— 0002 的 helper 为 postgres 属主的
+--       SECURITY DEFINER 函数，需要以属主身份跨表查询而不受策略限制
+-- =====================================================================
+
+-- ---------- profiles：本人可写;同项目成员可读 ----------
+alter table public.profiles enable row level security;
+
+create policy "profiles_select_self_or_teammate" on public.profiles for select
+  using ( id = (select auth.uid()) or public.shares_project(id) );
+
+create policy "profiles_update_self" on public.profiles for update
+  using ( id = (select auth.uid()) ) with check ( id = (select auth.uid()) );
+-- profiles 的 INSERT 由 auth.users 触发器（SECURITY DEFINER）完成，不开放给客户端
+
+-- ---------- projects ----------
+alter table public.projects enable row level security;
+
+create policy "projects_select_member" on public.projects for select
+  using ( public.can_view(id) );
+
+create policy "projects_insert_owner" on public.projects for insert
+  with check ( owner_id = (select auth.uid()) );
+
+-- 更新需 admin;且不允许把 owner_id 改给别人（transfer 属二期）
+create policy "projects_update_admin" on public.projects for update
+  using ( public.can_admin(id) )
+  with check ( public.can_admin(id) and owner_id = (select pr.owner_id from public.projects pr where pr.id = projects.id) );
+
+create policy "projects_delete_owner" on public.projects for delete
+  using ( owner_id = (select auth.uid()) );
+
+-- ---------- project_members ----------
+alter table public.project_members enable row level security;
+
+create policy "members_select_visible" on public.project_members for select
+  using ( public.can_view(project_id) );
+
+-- 仅项目管理员可邀请/改角色/移除，杜绝越权插入
+create policy "members_insert_admin" on public.project_members for insert
+  with check ( public.can_admin(project_id) );
+
+create policy "members_update_admin" on public.project_members for update
+  using ( public.can_admin(project_id) )
+  with check ( public.can_admin(project_id) );
+
+-- 禁止移除项目所有者
+create policy "members_delete_admin" on public.project_members for delete
+  using ( public.can_admin(project_id)
+          and ( user_id is null or not exists (
+            select 1 from public.projects pr
+            where pr.id = project_members.project_id
+              and pr.owner_id = project_members.user_id ) ) );
+
+-- ---------- phases：成员读写矩阵（下同，四张子表同构） ----------
+alter table public.phases enable row level security;
+create policy "phases_select" on public.phases for select using ( public.can_view(project_id) );
+create policy "phases_insert" on public.phases for insert with check ( public.can_edit(project_id) );
+create policy "phases_update" on public.phases for update using ( public.can_edit(project_id) ) with check ( public.can_edit(project_id) );
+create policy "phases_delete" on public.phases for delete using ( public.can_edit(project_id) );
+
+alter table public.phase_checklist_items enable row level security;
+create policy "checklist_select" on public.phase_checklist_items for select using ( public.can_view(project_id) );
+create policy "checklist_insert" on public.phase_checklist_items for insert with check ( public.can_edit(project_id) );
+create policy "checklist_update" on public.phase_checklist_items for update using ( public.can_edit(project_id) ) with check ( public.can_edit(project_id) );
+create policy "checklist_delete" on public.phase_checklist_items for delete using ( public.can_edit(project_id) );
+
+alter table public.materials enable row level security;
+create policy "materials_select" on public.materials for select using ( public.can_view(project_id) );
+create policy "materials_insert" on public.materials for insert with check ( public.can_edit(project_id) );
+create policy "materials_update" on public.materials for update using ( public.can_edit(project_id) ) with check ( public.can_edit(project_id) );
+create policy "materials_delete" on public.materials for delete using ( public.can_edit(project_id) );
+
+alter table public.expenses enable row level security;
+create policy "expenses_select" on public.expenses for select using ( public.can_view(project_id) );
+create policy "expenses_insert" on public.expenses for insert with check ( public.can_edit(project_id) );
+create policy "expenses_update" on public.expenses for update using ( public.can_edit(project_id) ) with check ( public.can_edit(project_id) );
+create policy "expenses_delete" on public.expenses for delete using ( public.can_edit(project_id) );
+
+alter table public.project_files enable row level security;
+create policy "files_select" on public.project_files for select using ( public.can_view(project_id) );
+create policy "files_insert" on public.project_files for insert with check ( public.can_edit(project_id) );
+create policy "files_update" on public.project_files for update using ( public.can_edit(project_id) ) with check ( public.can_edit(project_id) );
+create policy "files_delete" on public.project_files for delete using ( public.can_edit(project_id) );
+
+-- ---------- categories：系统类别（project_id 为空）全局可读，项目类别按成员权限 ----------
+alter table public.categories enable row level security;
+create policy "categories_select" on public.categories for select
+  using ( project_id is null or public.can_view(project_id) );
+create policy "categories_insert" on public.categories for insert
+  with check ( project_id is not null and public.can_edit(project_id) );
+create policy "categories_update" on public.categories for update
+  using ( project_id is not null and public.can_edit(project_id) )
+  with check ( project_id is not null and public.can_edit(project_id) );
+create policy "categories_delete" on public.categories for delete
+  using ( project_id is not null and public.can_edit(project_id) );
+
+-- ---------- phase_templates：系统模板全局只读，自建模板仅属主可写 ----------
+alter table public.phase_templates enable row level security;
+create policy "templates_select" on public.phase_templates for select
+  using ( is_system or owner_id = (select auth.uid()) );
+create policy "templates_insert" on public.phase_templates for insert
+  with check ( not is_system and owner_id = (select auth.uid()) );
+create policy "templates_update" on public.phase_templates for update
+  using ( not is_system and owner_id = (select auth.uid()) )
+  with check ( not is_system and owner_id = (select auth.uid()) );
+create policy "templates_delete" on public.phase_templates for delete
+  using ( not is_system and owner_id = (select auth.uid()) );
+
+-- ---------- phase_template_items：跟随父模板可见性 ----------
+alter table public.phase_template_items enable row level security;
+
+create policy "template_items_select" on public.phase_template_items for select
+  using ( exists (
+    select 1 from public.phase_templates t
+    where t.id = phase_template_items.template_id
+      and ( t.is_system or t.owner_id = (select auth.uid()) ) ) );
+
+create policy "template_items_insert" on public.phase_template_items for insert
+  with check ( exists (
+    select 1 from public.phase_templates t
+    where t.id = phase_template_items.template_id
+      and not t.is_system and t.owner_id = (select auth.uid()) ) );
+
+create policy "template_items_update" on public.phase_template_items for update
+  using ( exists (
+    select 1 from public.phase_templates t
+    where t.id = phase_template_items.template_id
+      and not t.is_system and t.owner_id = (select auth.uid()) ) )
+  with check ( exists (
+    select 1 from public.phase_templates t
+    where t.id = phase_template_items.template_id
+      and not t.is_system and t.owner_id = (select auth.uid()) ) );
+
+create policy "template_items_delete" on public.phase_template_items for delete
+  using ( exists (
+    select 1 from public.phase_templates t
+    where t.id = phase_template_items.template_id
+      and not t.is_system and t.owner_id = (select auth.uid()) ) );
+
+-- ---------- activity_logs：只读（写入仅由 0005 触发器完成） ----------
+alter table public.activity_logs enable row level security;
+create policy "logs_select" on public.activity_logs for select
+  using ( public.can_view(project_id) );
+
+-- =====================================================================
+-- Renova · 0004_views_rpc.sql
+-- 视图（security_invoker，继承 RLS，前端只读）+ 业务 RPC
+-- 约定：读视图、写基表
+-- =====================================================================
+
+-- ---------- v_phases：阶段 + 实时进度 + 延期 + 角标计数 ----------
+create or replace view public.v_phases
+with (security_invoker = on) as
+select
+  ph.*,
+  public.calc_phase_progress(
+    ph.status, ph.progress_source, ph.manual_progress,
+    ph.actual_start_date, ph.planned_duration_days,
+    pr.progress_mode, (current_date at time zone 'Asia/Shanghai')::date
+  ) as progress,
+  public.calc_planned_end(
+    coalesce(ph.actual_start_date, ph.planned_start_date),
+    ph.planned_duration_days, pr.progress_mode
+  ) as planned_end_date,
+  ( ph.status <> 'completed'
+    and public.calc_planned_end(
+          coalesce(ph.actual_start_date, ph.planned_start_date),
+          ph.planned_duration_days, pr.progress_mode)
+        < (current_date at time zone 'Asia/Shanghai')::date
+  ) as is_delayed,
+  ( public.calc_planned_end(
+      coalesce(ph.actual_start_date, ph.planned_start_date),
+      ph.planned_duration_days, pr.progress_mode)
+    - (current_date at time zone 'Asia/Shanghai')::date
+  ) as days_left,
+  ( select count(*) from public.materials m
+    where m.phase_id = ph.id
+      and m.procurement_type in ('self','pending')
+      and m.procurement_status in ('to_select','selected')
+  ) as self_purchase_pending_count,
+  ( select count(*) from public.phase_checklist_items c
+    where c.phase_id = ph.id
+      and c.type in ('acceptance','precondition')
+      and c.status = 'pending'
+  ) as acceptance_pending_count
+from public.phases ph
+join public.projects pr on pr.id = ph.project_id;
+
+-- ---------- v_materials：明细 + 派生实际金额（唯一口径 = expenses 汇总） ----------
+create or replace view public.v_materials
+with (security_invoker = on) as
+select
+  m.*,
+  coalesce(e.actual_amount, 0) as actual_amount,
+  (m.budget_amount - coalesce(e.actual_amount, 0)) as budget_diff,
+  (m.counts_in_budget and coalesce(e.actual_amount, 0) > m.budget_amount) as is_over_budget,
+  c.name as category_name,
+  ph.name as phase_name
+from public.materials m
+left join lateral (
+  select sum(x.amount) as actual_amount
+  from public.expenses x
+  where x.material_id = m.id
+) e on true
+left join public.categories c on c.id = m.category_id
+join public.phases ph on ph.id = m.phase_id;
+
+-- ---------- v_costs：按类别的预算 vs 实际（同时覆盖两个来源的类别归属） ----------
+create or replace view public.v_costs
+with (security_invoker = on) as
+select
+  p.id as project_id,
+  coalesce(mp.category_id, ep.category_id) as category_id,
+  coalesce(mp.planned, 0) as planned,
+  coalesce(ep.actual,  0) as actual,
+  coalesce(mp.planned, 0) - coalesce(ep.actual, 0) as diff,
+  case when coalesce(mp.planned, 0) > 0
+       then round(coalesce(ep.actual, 0) * 100.0 / mp.planned, 1)
+       else null end as usage_rate
+from public.projects p
+full join (
+  select m.project_id, m.category_id, sum(m.budget_amount) as planned
+  from public.materials m
+  where m.counts_in_budget
+  group by 1, 2
+) mp on mp.project_id = p.id
+full join (
+  select x.project_id, x.category_id, sum(x.amount) as actual
+  from public.expenses x
+  group by 1, 2
+) ep on ep.project_id = p.id and (ep.category_id = mp.category_id
+       or (ep.category_id is null and mp.category_id is null))
+where p.id is not null;
+
+-- ---------- v_projects：项目 + 我的角色 + 汇总 ----------
+create or replace view public.v_projects
+with (security_invoker = on) as
+with vp as (
+  select v.project_id,
+         sum(v.weight * v.progress) filter (where true) as wsum,
+         sum(v.weight) as wtotal,
+         count(*) as phase_count,
+         bool_or(v.is_delayed) as any_delayed,
+         min(v.planned_end_date) as first_end,
+         max(v.planned_end_date) as last_end
+  from public.v_phases v group by 1
+),
+cost as (
+  select x.project_id, sum(x.amount) as actual_total from public.expenses x group by 1
+),
+mat as (
+  select m.project_id, sum(m.budget_amount) filter (where m.counts_in_budget) as planned_total
+  from public.materials m group by 1
+)
+select
+  p.*,
+  public.project_role(p.id) as my_role,
+  ( select count(*) from public.project_members pm where pm.project_id = p.id ) as member_count,
+  case
+    when vp.phase_count = 0 then 0
+    when p.weight_mode = 'weighted' and coalesce(vp.wtotal, 0) > 0
+      then round(vp.wsum / vp.wtotal)::int
+    else ( select round(avg(v.progress))::int from public.v_phases v where v.project_id = p.id )
+  end as total_progress,
+  coalesce(mat.planned_total, 0) as planned_total,
+  coalesce(cost.actual_total, 0) as actual_total,
+  coalesce(vp.any_delayed, false) as is_delayed
+from public.projects p
+left join vp   on vp.project_id = p.id
+left join cost on cost.project_id = p.id
+left join mat  on mat.project_id = p.id;
+
+-- ---------- my_projects()：我能访问的项目列表 ----------
+create or replace function public.my_projects()
+returns setof public.v_projects
+language sql stable security invoker
+set search_path = ''
+as $$
+  select * from public.v_projects
+  where owner_id = (select auth.uid())
+     or exists (
+        select 1 from public.project_members pm
+        where pm.project_id = v_projects.id
+          and ( pm.user_id = (select auth.uid())
+                or pm.user_email = public.current_email() ) )
+  order by created_at desc;
+$$;
+grant execute on function public.my_projects() to anon, authenticated;
+
+-- ---------- instantiate_templates：从模板一键生成阶段（单事务） ----------
+create or replace function public.instantiate_templates(
+  p_project uuid,
+  p_template_ids uuid[]
+)
+returns setof public.phases
+language plpgsql security invoker
+set search_path = ''
+as $$
+declare
+  v_max_sort integer;
+  v_next     integer;
+  v_proj     public.projects%rowtype;
+  v_tpl      record;
+  v_phase_id uuid;
+begin
+  select * into v_proj from public.projects where id = p_project;
+  if v_proj.id is null then
+    raise exception 'RENOVA_PROJECT_NOT_FOUND';
+  end if;
+  if not public.can_edit(p_project) then
+    raise exception 'RENOVA_FORBIDDEN' using errcode = '42501';
+  end if;
+
+  select coalesce(max(sort_order), 0) + 1 into v_max_sort
+  from public.phases where project_id = p_project;
+  v_next := v_max_sort;
+
+  for v_tpl in
+    select * from public.phase_templates
+    where id = any (p_template_ids)
+    order by sort_order
+  loop
+    insert into public.phases (project_id, name, description,
+                               planned_duration_days, weight, sort_order, created_by)
+    values (p_project, v_tpl.name, v_tpl.description,
+            v_tpl.default_duration_days,
+            coalesce(v_tpl.default_weight, 0), v_next, (select auth.uid()))
+    returning id into v_phase_id;
+
+    insert into public.phase_checklist_items
+      (project_id, phase_id, type, title, detail, required, sort_order)
+    select p_project, v_phase_id, i.type, i.title, i.detail, i.required, i.sort_order
+    from public.phase_template_items i
+    where i.template_id = v_tpl.id;
+
+    v_next := v_next + 1;
+    return next (select * from public.phases where id = v_phase_id);
+  end loop;
+end;
+$$;
+grant execute on function public.instantiate_templates(uuid, uuid[]) to anon, authenticated;
+
+-- ---------- get_dashboard：仪表盘一次性聚合（计划书 4.6） ----------
+create or replace function public.get_dashboard(p_project uuid)
+returns jsonb
+language plpgsql stable security invoker
+set search_path = ''
+as $$
+declare
+  v_proj      public.projects%rowtype;
+  v_result    jsonb;
+  v_total     jsonb;
+  v_phases    jsonb;
+  v_budget    jsonb;
+  v_risks     jsonb;
+  v_todos     jsonb;
+  v_acts      jsonb;
+  v_today     date := (current_date at time zone 'Asia/Shanghai')::date;
+begin
+  select * into v_proj from public.projects where id = p_project;
+  if v_proj.id is null then return '{}'::jsonb; end if;
+
+  select jsonb_build_object(
+    'total', round(vp.wsum / nullif(vp.wtotal, 0))::int,
+    'mode',  v_proj.weight_mode,
+    'phase_count', vp.phase_count
+  ) into v_total
+  from (
+    select sum(weight * progress) as wsum, sum(weight) as wtotal, count(*) as phase_count
+    from public.v_phases where project_id = p_project
+  ) vp;
+
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'id', v.id, 'name', v.name, 'status', v.status,
+    'progress', v.progress, 'weight', v.weight,
+    'sort_order', v.sort_order,
+    'is_delayed', v.is_delayed, 'days_left', v.days_left,
+    'planned_end_date', v.planned_end_date,
+    'self_purchase_pending_count', v.self_purchase_pending_count,
+    'acceptance_pending_count', v.acceptance_pending_count
+  ) order by v.sort_order), '[]'::jsonb)
+  into v_phases
+  from public.v_phases v where v.project_id = p_project;
+
+  select jsonb_build_object(
+    'total_budget', v_proj.total_budget,
+    'planned', coalesce((select sum(m.budget_amount) from public.materials m
+                         where m.project_id = p_project and m.counts_in_budget), 0),
+    'actual',  coalesce((select sum(x.amount) from public.expenses x
+                         where x.project_id = p_project), 0),
+    'by_category', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'category_id', c.category_id,
+        'category_name', coalesce(cat.name, '未分类'),
+        'planned', c.planned, 'actual', c.actual, 'diff', c.diff, 'usage_rate', c.usage_rate
+      ) order by c.actual desc)
+      from public.v_costs c
+      left join public.categories cat on cat.id = c.category_id
+      where c.project_id = p_project), '[]'::jsonb)
+  ) into v_budget;
+
+  -- 风险：延期阶段 / 工期临近 / 超支类别 / 长期暂停
+  select coalesce(jsonb_agg(r), '[]'::jsonb) into v_risks
+  from (
+    select jsonb_build_object('kind','delayed_phase','level','high',
+             'title', v.name, 'phase_id', v.id,
+             'detail', '计划完工 ' || v.planned_end_date || '，已超期 ' || (v_today - v.planned_end_date) || ' 天') as r
+    from public.v_phases v
+    where v.project_id = p_project and v.is_delayed
+    union all
+    select jsonb_build_object('kind','due_soon','level','warn',
+             'title', v.name, 'phase_id', v.id,
+             'detail', '距计划完工仅剩 ' || v.days_left || ' 天')
+    from public.v_phases v
+    where v.project_id = p_project and v.status = 'in_progress'
+      and v.days_left between 0 and 7
+    union all
+    select jsonb_build_object('kind','over_budget','level','high',
+             'title', coalesce(cat.name, '未分类'), 'category_id', c.category_id,
+             'detail', '实际 ' || c.actual || ' 已超预算 ' || (c.actual - c.planned))
+    from public.v_costs c
+    left join public.categories cat on cat.id = c.category_id
+    where c.project_id = p_project and c.planned > 0 and c.actual > c.planned
+    union all
+    select jsonb_build_object('kind','paused_long','level','info',
+             'title', v.name, 'phase_id', v.id,
+             'detail', '该阶段已暂停，请确认是否恢复')
+    from public.v_phases v
+    where v.project_id = p_project and v.status = 'paused'
+  ) s;
+
+  -- 待办：验收/前置未完成、自购未下单、归属待定
+  select coalesce(jsonb_agg(t), '[]'::jsonb) into v_todos
+  from (
+    select jsonb_build_object('kind','acceptance','id', c.id, 'phase_id', c.phase_id,
+             'phase_name', ph.name, 'title', c.title, 'type', c.type) as t
+    from public.phase_checklist_items c
+    join public.phases ph on ph.id = c.phase_id
+    where c.project_id = p_project
+      and c.type in ('acceptance','precondition') and c.status = 'pending'
+    union all
+    select jsonb_build_object('kind','purchase','id', m.id, 'phase_id', m.phase_id,
+             'phase_name', ph.name, 'title', m.name, 'procurement_status', m.procurement_status)
+    from public.materials m
+    join public.phases ph on ph.id = m.phase_id
+    where m.project_id = p_project
+      and m.procurement_type = 'self'
+      and m.procurement_status in ('to_select','selected')
+    union all
+    select jsonb_build_object('kind','pending_owner','id', m.id, 'phase_id', m.phase_id,
+             'phase_name', ph.name, 'title', m.name)
+    from public.materials m
+    join public.phases ph on ph.id = m.phase_id
+    where m.project_id = p_project and m.procurement_type = 'pending'
+  ) s;
+
+  select coalesce(jsonb_agg(a), '[]'::jsonb) into v_acts
+  from (
+    select jsonb_build_object(
+      'id', l.id, 'summary', l.summary, 'created_at', l.created_at,
+      'actor_name', coalesce(nullif(pf.display_name, ''), '成员')
+    ) as a
+    from public.activity_logs l
+    left join public.profiles pf on pf.id = l.actor_id
+    where l.project_id = p_project
+    order by l.created_at desc limit 20
+  ) s;
+
+  select jsonb_build_object(
+    'project', jsonb_build_object(
+      'id', v_proj.id, 'name', v_proj.name, 'status', v_proj.status,
+      'progress_mode', v_proj.progress_mode, 'weight_mode', v_proj.weight_mode,
+      'expected_end_date', v_proj.expected_end_date),
+    'total', coalesce(v_total, '{}'::jsonb),
+    'phases', coalesce(v_phases, '[]'::jsonb),
+    'budget', coalesce(v_budget, '{}'::jsonb),
+    'risks', coalesce(v_risks, '[]'::jsonb),
+    'todos', coalesce(v_todos, '[]'::jsonb),
+    'activities', coalesce(v_acts, '[]'::jsonb)
+  ) into v_result;
+
+  return v_result;
+end;
+$$;
+grant execute on function public.get_dashboard(uuid) to anon, authenticated;
+
+-- ---------- save_phase_as_template：从现有阶段另存为我的模板 ----------
+create or replace function public.save_phase_as_template(
+  p_phase uuid,
+  p_name  text
+)
+returns uuid
+language plpgsql security invoker
+set search_path = ''
+as $$
+declare
+  v_phase public.phases%rowtype;
+  v_tid   uuid;
+begin
+  select * into v_phase from public.phases where id = p_phase;
+  if v_phase.id is null then raise exception 'RENOVA_PHASE_NOT_FOUND'; end if;
+  if not public.can_edit(v_phase.project_id) then
+    raise exception 'RENOVA_FORBIDDEN' using errcode = '42501';
+  end if;
+
+  insert into public.phase_templates
+    (name, description, is_system, owner_id, default_duration_days, default_weight)
+  values (p_name, v_phase.description, false, (select auth.uid()),
+          v_phase.planned_duration_days, v_phase.weight)
+  returning id into v_tid;
+
+  insert into public.phase_template_items (template_id, type, title, detail, required, sort_order)
+  select v_tid, c.type, c.title, c.detail, c.required, c.sort_order
+  from public.phase_checklist_items c
+  where c.phase_id = p_phase;
+
+  return v_tid;
+end;
+$$;
+grant execute on function public.save_phase_as_template(uuid, text) to anon, authenticated;
+
+-- =====================================================================
+-- Renova · 0005_triggers.sql
+-- ① 注册后建 profiles + 回填 project_members.user_id
+-- ② updated_at 自动维护
+-- ③ activity_logs 中文摘要
+-- ④ 子表 project_id 与父行一致性校验
+-- =====================================================================
+
+-- ---------- ① auth.users INSERT ----------
+create or replace function public.handle_new_user()
+returns trigger
+language plpgsql security definer
+set search_path = ''
+as $$
+begin
+  insert into public.profiles (id, display_name, avatar_url)
+  values (
+    new.id,
+    coalesce(nullif(trim(new.raw_user_meta_data ->> 'display_name'), ''),
+             split_part(coalesce(new.email, ''), '@', 1)),
+    new.raw_user_meta_data ->> 'avatar_url'
+  )
+  on conflict (id) do nothing;
+
+  -- 邮箱预授权回填：此前被邀请但未注册的成员行，现在"落地"
+  update public.project_members
+     set user_id = new.id,
+         joined_at = coalesce(joined_at, now())
+   where user_id is null
+     and lower(user_email) = lower(coalesce(new.email, ''));
+
+  return new;
+end;
+$$;
+
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created
+  after insert on auth.users
+  for each row execute function public.handle_new_user();
+
+-- 邮箱变更时同样回填（用户可能先注册后改邮箱）
+create or replace function public.handle_user_email_updated()
+returns trigger
+language plpgsql security definer
+set search_path = ''
+as $$
+begin
+  if new.email is distinct from old.email then
+    update public.project_members
+       set user_id = new.id,
+           joined_at = coalesce(joined_at, now())
+     where user_id is null
+       and lower(user_email) = lower(new.email);
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists on_auth_user_email_updated on auth.users;
+create trigger on_auth_user_email_updated
+  after update of email on auth.users
+  for each row execute function public.handle_user_email_updated();
+
+-- ---------- ② updated_at ----------
+create or replace function public.touch_updated_at()
+returns trigger language plpgsql as $$
+begin
+  new.updated_at = now();
+  return new;
+end; $$;
+
+do $$
+declare t text;
+begin
+  foreach t in array array[
+    'profiles','projects','phases','phase_checklist_items',
+    'materials','expenses','phase_templates']
+  loop
+    execute format('drop trigger if exists trg_touch_%1$s on public.%1$I', t);
+    execute format(
+      'create trigger trg_touch_%1$s before update on public.%1$I
+         for each row execute function public.touch_updated_at()', t);
+  end loop;
+end $$;
+
+-- ---------- ④ 子表 project_id 一致性 ----------
+create or replace function public.ensure_phase_project_match()
+returns trigger language plpgsql security definer
+set search_path = ''
+as $$
+declare v_pid uuid;
+begin
+  select project_id into v_pid from public.phases where id = new.phase_id;
+  if v_pid is null then
+    raise exception 'RENOVA_PHASE_NOT_FOUND';
+  end if;
+  if new.project_id is null then new.project_id := v_pid;
+  elsif new.project_id <> v_pid then
+    raise exception 'RENOVA_PROJECT_MISMATCH';
+  end if;
+  return new;
+end; $$;
+
+drop trigger if exists trg_ensure_phase_project on public.materials;
+create trigger trg_ensure_phase_project
+  before insert or update on public.materials
+  for each row execute function public.ensure_phase_project_match();
+
+drop trigger if exists trg_ensure_phase_project_ck on public.phase_checklist_items;
+create trigger trg_ensure_phase_project_ck
+  before insert or update on public.phase_checklist_items
+  for each row execute function public.ensure_phase_project_match();
+
+-- expenses：project_id 由 phase / material 推导或校验（两者至多其一）
+create or replace function public.ensure_expense_project_match()
+returns trigger language plpgsql security definer
+set search_path = ''
+as $$
+declare v_pid uuid;
+begin
+  if new.material_id is not null then
+    select project_id into v_pid from public.materials where id = new.material_id;
+    if new.project_id is null then new.project_id := v_pid;
+    elsif new.project_id <> v_pid then raise exception 'RENOVA_PROJECT_MISMATCH'; end if;
+    if new.phase_id is null then
+      select phase_id into new.phase_id from public.materials where id = new.material_id;
+    end if;
+  elsif new.phase_id is not null then
+    select project_id into v_pid from public.phases where id = new.phase_id;
+    if new.project_id is null then new.project_id := v_pid;
+    elsif new.project_id <> v_pid then raise exception 'RENOVA_PROJECT_MISMATCH'; end if;
+  end if;
+  if new.project_id is null then
+    raise exception 'RENOVA_PROJECT_REQUIRED';
+  end if;
+  return new;
+end; $$;
+
+drop trigger if exists trg_ensure_expense_project on public.expenses;
+create trigger trg_ensure_expense_project
+  before insert or update on public.expenses
+  for each row execute function public.ensure_expense_project_match();
+
+-- project_files：同理
+create or replace function public.ensure_file_project_match()
+returns trigger language plpgsql security definer
+set search_path = ''
+as $$
+declare v_pid uuid;
+begin
+  if new.phase_id is not null then
+    select project_id into v_pid from public.phases where id = new.phase_id;
+    if new.project_id is null then new.project_id := v_pid;
+    elsif new.project_id <> v_pid then raise exception 'RENOVA_PROJECT_MISMATCH'; end if;
+  end if;
+  if new.project_id is null then raise exception 'RENOVA_PROJECT_REQUIRED'; end if;
+  return new;
+end; $$;
+
+drop trigger if exists trg_ensure_file_project on public.project_files;
+create trigger trg_ensure_file_project
+  before insert or update on public.project_files
+  for each row execute function public.ensure_file_project_match();
+
+-- ---------- ③ activity_logs（中文摘要） ----------
+create or replace function public.log_activity()
+returns trigger
+language plpgsql security definer
+set search_path = ''
+as $$
+declare
+  v_actor uuid := (select auth.uid());
+  v_pid   uuid;
+  v_sum   text;
+  v_name  text;
+  v_ent   text := tg_table_name;
+begin
+  -- 无操作者（迁移/种子/触发器内部）不记日志
+  if v_actor is null then return coalesce(new, old); end if;
+
+  v_pid := coalesce(new.project_id, old.project_id);
+
+  select display_name into v_name from public.profiles where id = v_actor;
+  v_name := coalesce(nullif(v_name, ''), '成员');
+
+  case tg_op
+    when 'INSERT' then
+      case v_ent
+        when 'materials'  then v_sum := v_name || ' 新增明细「' || new.name || '」';
+        when 'expenses'   then v_sum := v_name || ' 记录支出「' || new.title || '」¥' || new.amount;
+        when 'phases'     then v_sum := v_name || ' 新增阶段「' || new.name || '」';
+        when 'project_files' then v_sum := v_name || ' 上传文件「' || new.file_name || '」';
+        when 'project_members' then v_sum := v_name || ' 邀请成员 ' || new.user_email;
+        else v_sum := v_name || ' 新增了一条记录';
+      end case;
+    when 'UPDATE' then
+      case v_ent
+        when 'materials' then
+          if new.procurement_status is distinct from old.procurement_status then
+            v_sum := v_name || ' 将明细「' || new.name || '」的采购状态改为 ' || new.procurement_status;
+          elsif new.name is distinct from old.name then
+            v_sum := v_name || ' 更新明细「' || coalesce(nullif(old.name,''),'') || '」为「' || new.name || '」';
+          else v_sum := v_name || ' 更新明细「' || new.name || '」';
+          end if;
+        when 'expenses' then
+          v_sum := v_name || ' 修改支出「' || new.title || '」为 ¥' || new.amount;
+        when 'phases' then
+          if new.status is distinct from old.status then
+            v_sum := v_name || ' 将阶段「' || new.name || '」状态改为 ' || new.status;
+          else v_sum := v_name || ' 更新阶段「' || new.name || '」';
+          end if;
+        when 'phase_checklist_items' then
+          if new.status is distinct from old.status then
+            v_sum := v_name || ' 将「' || new.title || '」标记为 ' ||
+                     case new.status when 'done' then '已完成'
+                                     when 'skipped' then '已跳过' else '未完成' end;
+          else v_sum := v_name || ' 更新清单项「' || new.title || '」';
+          end if;
+        when 'project_members' then
+          if new.role is distinct from old.role then
+            v_sum := v_name || ' 将 ' || new.user_email || ' 的角色改为 ' || new.role;
+          end if;
+        else v_sum := v_name || ' 更新了一条记录';
+      end case;
+    when 'DELETE' then
+      case v_ent
+        when 'materials'  then v_sum := v_name || ' 删除明细「' || old.name || '」';
+        when 'expenses'   then v_sum := v_name || ' 删除支出「' || old.title || '」';
+        when 'phases'     then v_sum := v_name || ' 删除阶段「' || old.name || '」';
+        when 'project_members' then v_sum := v_name || ' 移除成员 ' || old.user_email;
+        else v_sum := v_name || ' 删除了一条记录';
+      end case;
+  end case;
+
+  if v_sum is not null and v_pid is not null then
+    insert into public.activity_logs (project_id, actor_id, action, entity_type, entity_id, summary)
+    values (v_pid, v_actor, lower(tg_op), v_ent,
+            coalesce(new.id, old.id), v_sum);
+  end if;
+
+  return coalesce(new, old);
+end; $$;
+
+-- 活动日志表自身不能再挂此触发器（防递归）;且 owner 变更不记敏感日志
+do $$
+declare t text;
+begin
+  foreach t in array array[
+    'phases','materials','expenses','phase_checklist_items',
+    'project_files','project_members']
+  loop
+    execute format('drop trigger if exists trg_log_%1$s on public.%1$I', t);
+    execute format(
+      'create trigger trg_log_%1$s
+         after insert or update or delete on public.%1$I
+         for each row execute function public.log_activity()', t);
+  end loop;
+end $$;
+
+-- =====================================================================
+-- Renova · 0006_storage.sql
+-- 私有桶 project-files + 基于对象路径首段（project_id）的 RLS
+-- 路径约定：{project_id}/{phase_id|general}/{uuid}.{ext}
+-- =====================================================================
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('project-files', 'project-files', false,
+        10485760,  -- 单文件上限 10MB（前端压缩后一般 <800KB）
+        array['image/jpeg','image/png','image/webp','image/heic',
+              'application/pdf','application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+              'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'])
+on conflict (id) do nothing;
+
+-- 从对象路径首段解析 project_id;非法 uuid 时 cast 报错 -> 策略按拒绝处理
+create or replace function public.bucket_project_id(p_path text)
+returns uuid
+language sql immutable
+set search_path = ''
+as $$
+  select (storage.foldername(p_path))[1]::uuid;
+$$;
+comment on function public.bucket_project_id(text) is '从 Storage 对象路径首段解析 project_id';
+grant execute on function public.bucket_project_id(text) to anon, authenticated, service_role;
+
+alter table storage.objects enable row level security;
+
+drop policy if exists "renova_files_select" on storage.objects;
+create policy "renova_files_select" on storage.objects for select
+  to authenticated
+  using ( bucket_id = 'project-files'
+          and (storage.foldername(name))[1] is not null
+          and public.can_view(((storage.foldername(name))[1])::uuid) );
+
+drop policy if exists "renova_files_insert" on storage.objects;
+create policy "renova_files_insert" on storage.objects for insert
+  to authenticated
+  with check ( bucket_id = 'project-files'
+          and public.can_edit(((storage.foldername(name))[1])::uuid) );
+
+drop policy if exists "renova_files_update" on storage.objects;
+create policy "renova_files_update" on storage.objects for update
+  to authenticated
+  using  ( bucket_id = 'project-files'
+          and public.can_edit(((storage.foldername(name))[1])::uuid) )
+  with check ( bucket_id = 'project-files'
+          and public.can_edit(((storage.foldername(name))[1])::uuid) );
+
+drop policy if exists "renova_files_delete" on storage.objects;
+create policy "renova_files_delete" on storage.objects for delete
+  to authenticated
+  using ( bucket_id = 'project-files'
+          and public.can_edit(((storage.foldername(name))[1])::uuid) );
+
+-- =====================================================================
+-- Renova · seed.sql（系统模板 + 系统类别，幂等可重复执行）
+-- 模板 UUID 固定，on conflict 跳过;本地/云端均可执行
+-- =====================================================================
+
+-- ---------- 系统类别（project_id = null） ----------
+insert into public.categories (id, project_id, name, kind, sort_order) values
+  ('b0000000-0000-4000-8000-000000000001', null, '建材',     'material', 10),
+  ('b0000000-0000-4000-8000-000000000002', null, '主材',     'material', 20),
+  ('b0000000-0000-4000-8000-000000000003', null, '辅料',     'material', 30),
+  ('b0000000-0000-4000-8000-000000000004', null, '家具',     'material', 40),
+  ('b0000000-0000-4000-8000-000000000005', null, '家电',     'material', 50),
+  ('b0000000-0000-4000-8000-000000000006', null, '软装',     'material', 60),
+  ('b0000000-0000-4000-8000-000000000007', null, '五金',     'material', 70),
+  ('b0000000-0000-4000-8000-000000000008', null, '智能设备', 'material', 80),
+  ('b0000000-0000-4000-8000-000000000010', null, '人工费',   'expense',  90),
+  ('b0000000-0000-4000-8000-000000000011', null, '设计费',   'expense', 100),
+  ('b0000000-0000-4000-8000-000000000012', null, '拆改清运', 'expense', 110),
+  ('b0000000-0000-4000-8000-000000000013', null, '管理费',   'expense', 120),
+  ('b0000000-0000-4000-8000-000000000014', null, '其他',     'both',    130)
+on conflict (id) do nothing;
+
+-- ---------- 系统阶段模板 ----------
+insert into public.phase_templates (id, name, description, is_system, default_duration_days, default_weight, sort_order) values
+  ('a0000000-0000-4000-8000-000000000001','拆改改造','墙体拆除、新建、铲墙皮、门窗改动与垃圾清运',7,5,10),
+  ('a0000000-0000-4000-8000-000000000002','水电改造','给排水、强弱电点位改造，是隐蔽工程的重中之重',15,20,20),
+  ('a0000000-0000-4000-8000-000000000003','泥瓦工程','防水、贴砖、找平，工期最长、最考验手艺',25,20,30),
+  ('a0000000-0000-4000-8000-000000000004','木工工程','吊顶、现场柜体、背景墙造型',15,15,40),
+  ('a0000000-0000-4000-8000-000000000005','油漆工程','墙面找平、乳胶漆/壁纸基层',15,15,50),
+  ('a0000000-0000-4000-8000-000000000006','主材安装','橱柜、门、地板、洁具、灯具、开关面板等集中安装',15,20,60),
+  ('a0000000-0000-4000-8000-000000000007','收尾验收','家具家电进场、开荒保洁、整体验收与整改',7,5,70)
+on conflict (id) do nothing;
+
+-- ---------- 模板明细项 ----------
+insert into public.phase_template_items (template_id, type, title, detail, required, sort_order) values
+-- 拆改
+ ('a0000000-0000-4000-8000-000000000001','precondition','确认承重墙位置','结构图纸与物业确认，承重墙、配重墙、梁柱一律不可拆',true,1),
+ ('a0000000-0000-4000-8000-000000000001','precondition','物业办理装修许可','含施工人员登记、电梯使用、垃圾清运点确认',true,2),
+ ('a0000000-0000-4000-8000-000000000001','notice','水电气表底数拍照留档','避免后续计费纠纷',true,3),
+ ('a0000000-0000-4000-8000-000000000001','risk','下水管/地漏做临时封堵','拆改扬尘大，水泥块掉入极易堵塞',true,4),
+ ('a0000000-0000-4000-8000-000000000001','key_point','新建墙体挂钢丝网后抹灰','新旧墙交接处开裂的主要预防手段',false,5),
+ ('a0000000-0000-4000-8000-000000000001','acceptance','拆除范围与图纸一致，无结构损伤',null,true,6),
+ ('a0000000-0000-4000-8000-000000000001','acceptance','垃圾清运完毕、现场扫净',null,true,7),
+-- 水电
+ ('a0000000-0000-4000-8000-000000000002','precondition','拆改完成并清运垃圾','水电开槽需在墙体结构确定后进行',true,1),
+ ('a0000000-0000-4000-8000-000000000002','key_point','确认大功率电器回路','厨房、卫生间、空调、烤箱独立回路，4 平方线起步',true,2),
+ ('a0000000-0000-4000-8000-000000000002','key_point','确认冰箱/洗碗机/净水器/路由器点位','冰箱建议单独回路，出远门不断电',true,3),
+ ('a0000000-0000-4000-8000-000000000002','key_point','开关插座高度与家具布局核对','床头、沙发两侧、餐桌边常被家具挡住',true,4),
+ ('a0000000-0000-4000-8000-000000000002','notice','全屋水管走顶不走地','漏水易发现、维修成本低',false,5),
+ ('a0000000-0000-4000-8000-000000000002','risk','拍照留存水电走向图','贴砖后无法再看到线管位置',true,6),
+ ('a0000000-0000-4000-8000-000000000002','acceptance','水管打压测试 0.8MPa 保压 30 分钟无掉压',null,true,7),
+ ('a0000000-0000-4000-8000-000000000002','acceptance','电路绝缘摇测合格、回路标识清楚',null,true,8),
+-- 泥瓦
+ ('a0000000-0000-4000-8000-000000000003','precondition','瓷砖/地漏/挡水条到货','贴砖当天材料必须就位',true,1),
+ ('a0000000-0000-4000-8000-000000000003','key_point','卫生间防水：墙刚地柔，淋浴区墙面高 1.8m','两遍涂刷成十字交叉',true,2),
+ ('a0000000-0000-4000-8000-000000000003','acceptance','闭水试验 48 小时楼下无渗漏',null,true,3),
+ ('a0000000-0000-4000-8000-000000000003','key_point','地漏处为全场最低点，泼水测试排水顺畅',null,true,4),
+ ('a0000000-0000-4000-8000-000000000003','notice','瓷砖提前浸泡（吸水率高的）','干砖上墙易空鼓脱落',true,5),
+ ('a0000000-0000-4000-8000-000000000003','risk','阳角护角条或 45° 拼角工艺提前约定','影响造价和观感',false,6),
+ ('a0000000-0000-4000-8000-000000000003','acceptance','空鼓率单块 <15%、整体 <5%，用空鼓锤逐块检查',null,true,7),
+-- 木工
+ ('a0000000-0000-4000-8000-000000000004','precondition','吊顶内设备（中央空调/新风/投影仪）确定型号','吊顶层高要留给设备',true,1),
+ ('a0000000-0000-4000-8000-000000000004','key_point','石膏板吊顶转角用整板 7 字切割','直拼接缝必然开裂',true,2),
+ ('a0000000-0000-4000-8000-000000000004','notice','吊顶内预留检修口','中央空调、管道井必留',true,3),
+ ('a0000000-0000-4000-8000-000000000004','risk','现场打柜 vs 定制柜成本对比再决策','板材+人工+五金经常不比定制便宜',false,4),
+ ('a0000000-0000-4000-8000-000000000004','acceptance','吊顶水平、造型对称，自攻螺丝防锈处理',null,true,5),
+-- 油漆
+ ('a0000000-0000-4000-8000-000000000005','precondition','木工完成、门窗套保护到位','成品保护做不好，返工擦不完',true,1),
+ ('a0000000-0000-4000-8000-000000000005','key_point','一底两面：腻子干透再打磨，打磨除尘再刷漆','工期赶不得',true,2),
+ ('a0000000-0000-4000-8000-000000000005','notice','阴角弹线、阳角护角找直','灯光一打全露馅的地方',true,3),
+ ('a0000000-0000-4000-8000-000000000005','acceptance','侧光检查无明显波浪、刷痕、掉粉',null,true,4),
+-- 主材安装
+ ('a0000000-0000-4000-8000-000000000006','precondition','橱柜复尺在贴砖后进行','初尺和复尺是两个概念',true,1),
+ ('a0000000-0000-4000-8000-000000000006','key_point','安装顺序：先脏后净——地板前木门框、洁具灯具最后','顺序错了全是划痕',true,2),
+ ('a0000000-0000-4000-8000-000000000006','notice','燃气热水器/壁挂炉需提前留孔位','外墙打孔物业有规定时间',true,3),
+ ('a0000000-0000-4000-8000-000000000006','risk','所有主材到货当场开箱验破损','签收后再找商家就难了',true,4),
+ ('a0000000-0000-4000-8000-000000000006','acceptance','柜门缝隙均匀、抽屉顺滑、台面无渗色',null,true,5),
+-- 收尾验收
+ ('a0000000-0000-4000-8000-000000000007','precondition','开荒保洁完成再进家具','否则家具二次污染',true,1),
+ ('a0000000-0000-4000-8000-000000000007','key_point','全屋通电试灯、通水试排水、空调试运行',null,true,2),
+ ('a0000000-0000-4000-8000-000000000007','notice','门窗密封条、五金件逐一试开关',null,true,3),
+ ('a0000000-0000-4000-8000-000000000007','risk','留 3%-5% 尾款验收后支付','整改话语权',true,4),
+ ('a0000000-0000-4000-8000-000000000007','acceptance','整改清单全部闭环，合同质保交接',null,true,5)
+on conflict do nothing;
+
+-- 模板的工作范围说明存于 description 字段;阶段级 scope 在创建项目实例后可编辑

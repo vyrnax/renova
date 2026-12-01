@@ -1,0 +1,139 @@
+import { useEffect, useState } from 'react';
+import { useParams, useNavigate } from 'react-router-dom';
+import { useOutletContext } from 'react-router-dom';
+import { useUpdateProject, useDeleteProject, useTemplates } from '@/hooks/queries';
+import { Card, CardHeader } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Input, Field, Select } from '@/components/ui/input';
+import { PageHeader } from '@/components/ui/misc';
+import { PROGRESS_MODE, WEIGHT_MODE, PROJECT_STATUS } from '@/lib/dict';
+import { supabase } from '@/lib/supabase';
+import { friendlyError } from '@/lib/utils';
+import type { ProjectRow } from '@/types';
+
+/** 项目设置（计划书 3.10）：预算/日期/进度口径/模板追加/危险操作 */
+export default function SettingsPage() {
+  const { pid = '' } = useParams();
+  const { project } = useOutletContext<{ project: ProjectRow }>();
+  const isAdmin = project.my_role === 'admin';
+  const nav = useNavigate();
+  const update = useUpdateProject();
+  const del = useDeleteProject();
+  const [form, setForm] = useState({ name: project.name, address: project.address ?? '', total_budget: String(project.total_budget), start_date: project.start_date ?? '', expected_end_date: project.expected_end_date ?? '' });
+  const [storageUsed, setStorageUsed] = useState<number | null>(null);
+  const [err, setErr] = useState('');
+  const { data: templates } = useTemplates();
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    // Storage 用量：遍历桶统计（文件量小，MVP 够用）
+    void (async () => {
+      try {
+        const { data } = await supabase.storage.from('project-files').list(pid, { limit: 1000 });
+        setStorageUsed((data ?? []).length);
+      } catch { setStorageUsed(null); }
+    })();
+  }, [pid, isAdmin]);
+
+  async function save() {
+    setErr('');
+    try {
+      await update.mutateAsync({
+        id: pid,
+        patch: {
+          name: form.name.trim(), address: form.address || null,
+          total_budget: Number(form.total_budget) || 0,
+          start_date: form.start_date || null, expected_end_date: form.expected_end_date || null,
+        },
+      });
+      alert('已保存');
+    } catch (e) { setErr(friendlyError(e)); }
+  }
+
+  async function patch(p: Record<string, unknown>) {
+    try { await update.mutateAsync({ id: pid, patch: p }); } catch (e) { alert(friendlyError(e)); }
+  }
+
+  return (
+    <div>
+      <PageHeader title="项目设置" sub={isAdmin ? undefined : '仅管理员可修改'} />
+      <div className="space-y-4">
+        <Card>
+          <CardHeader title="基本信息" />
+          <div className="space-y-3">
+            <Field label="项目名称"><Input disabled={!isAdmin} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
+            <Field label="地址"><Input disabled={!isAdmin} value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} /></Field>
+            <Field label="总预算（元）"><Input disabled={!isAdmin} type="number" min={0} value={form.total_budget} onChange={(e) => setForm({ ...form, total_budget: e.target.value })} /></Field>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="预计开工"><Input disabled={!isAdmin} type="date" value={form.start_date} onChange={(e) => setForm({ ...form, start_date: e.target.value })} /></Field>
+              <Field label="预计完工"><Input disabled={!isAdmin} type="date" value={form.expected_end_date} onChange={(e) => setForm({ ...form, expected_end_date: e.target.value })} /></Field>
+            </div>
+            {err && <p className="text-sm text-red-500">{err}</p>}
+            {isAdmin && <Button onClick={save} disabled={update.isPending}>保存基本信息</Button>}
+          </div>
+        </Card>
+
+        <Card>
+          <CardHeader title="计算口径" />
+          <div className="space-y-3">
+            <Field label="阶段进度：是否包含开工当天">
+              <Select disabled={!isAdmin} value={project.progress_mode} onChange={(e) => void patch({ progress_mode: e.target.value })}>
+                {Object.entries(PROGRESS_MODE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              </Select>
+            </Field>
+            <p className="text-xs text-slate-400">含开工当天：11-01 开工工期 10 天，11-05 进度 50%；不含则为 40%</p>
+            <Field label="总进度算法">
+              <Select disabled={!isAdmin} value={project.weight_mode} onChange={(e) => void patch({ weight_mode: e.target.value })}>
+                {Object.entries(WEIGHT_MODE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              </Select>
+            </Field>
+            <Field label="项目状态">
+              <Select disabled={!isAdmin} value={project.status} onChange={(e) => void patch({ status: e.target.value })}>
+                {Object.entries(PROJECT_STATUS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              </Select>
+            </Field>
+          </div>
+        </Card>
+
+        {isAdmin && (
+          <Card>
+            <CardHeader title="从模板追加阶段" />
+            <p className="mb-2 text-xs text-slate-400">创建项目已自动生成标准阶段；这里可追加遗漏的阶段或你的自建模板。</p>
+            <div className="flex flex-wrap gap-2">
+              {templates?.map((t) => (
+                <button key={t.id} className="rounded-full border border-slate-200 px-3 py-1.5 text-xs hover:border-primary-500 hover:text-primary-600"
+                  onClick={async () => {
+                    try {
+                      const { error } = await supabase.rpc('instantiate_templates', { p_project: pid, p_template_ids: [t.id] });
+                      if (error) throw error;
+                      alert(`已追加阶段「${t.name}」`);
+                    } catch (e) { alert(friendlyError(e)); }
+                  }}>
+                  + {t.name}
+                </button>
+              ))}
+            </div>
+          </Card>
+        )}
+
+        {storageUsed !== null && (
+          <Card>
+            <CardHeader title="存储用量" />
+            <p className="text-sm text-slate-500">本阶段对象约 {storageUsed} 个文件（免费桶上限 1GB，图片已自动压缩）</p>
+          </Card>
+        )}
+
+        {isAdmin && (
+          <Card className="border-red-100">
+            <CardHeader title={<span className="text-red-500">危险操作</span>} />
+            <Button variant="danger" size="sm" disabled={del.isPending} onClick={() => {
+              if (!confirm('删除整个项目？所有阶段、明细、支出、图纸将不可恢复')) return;
+              if (!confirm('再次确认：真的要删除吗？')) return;
+              void del.mutateAsync(pid).then(() => nav('/projects'));
+            }}>删除项目</Button>
+          </Card>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,25 @@
+@import "tailwindcss";
+
+/* Renova 主题：装修工具，石板灰底 + 琥珀强调色 */
+@theme {
+  --color-primary-50: #fffbeb;
+  --color-primary-100: #fef3c7;
+  --color-primary-500: #f59e0b;
+  --color-primary-600: #d97706;
+  --color-primary-700: #b45309;
+  --color-surface: #f8fafc;
+  --color-ink: #0f172a;
+}
+
+html { -webkit-text-size-adjust: 100%; }
+body {
+  @apply bg-surface text-ink antialiased;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+}
+
+/* 安全区适配（刘海屏底部导航） */
+.safe-bottom { padding-bottom: env(safe-area-inset-bottom); }
+
+/* 隐藏横向滚动条（阶段切换器） */
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { scrollbar-width: none; }
