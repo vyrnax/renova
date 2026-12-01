@@ -67,7 +67,7 @@ export default function DashboardPage() {
       </Card>
 
       {/* ---- 左：阶段进度主线 ---- */}
-      <Card className="p-5 lg:col-span-7">
+      <Card className="min-w-0 p-5 lg:col-span-7">
         <CardHeader title="阶段进度" extra={<Link className="flex items-center gap-0.5 text-xs text-stone-400 hover:text-stone-800" to="phases">全部<ArrowUpRight size={12} /></Link>} />
         <div className="space-y-3.5">
           {data.phases.map((p) => (
@@ -88,7 +88,7 @@ export default function DashboardPage() {
       </Card>
 
       {/* ---- 右：预算构成 ---- */}
-      <Card className="p-5 lg:col-span-5">
+      <Card className="min-w-0 p-5 lg:col-span-5">
         <CardHeader title="预算构成" extra={<Link className="flex items-center gap-0.5 text-xs text-stone-400 hover:text-stone-800" to="budget">分析<ArrowUpRight size={12} /></Link>} />
         {/* 总量条 */}
         <div className="mb-5">
@@ -150,7 +150,7 @@ export default function DashboardPage() {
       </Card>
 
       {/* ---- 待办 ---- */}
-      <Card className="p-5 lg:col-span-7">
+      <Card className="min-w-0 p-5 lg:col-span-7">
         <CardHeader title="待办提醒" extra={<Link className="flex items-center gap-0.5 text-xs text-stone-400 hover:text-stone-800" to="todos">全部<ArrowUpRight size={12} /></Link>} />
         {data.todos.length === 0 ? (
           <p className="py-3 text-center text-xs text-stone-400">没有待办，可以歇会儿</p>
@@ -175,11 +175,11 @@ export default function DashboardPage() {
 
       {/* ---- 动态 ---- */}
       {data.activities.length > 0 && (
-        <Card className="p-5 lg:col-span-12">
+        <Card className="min-w-0 p-5 lg:col-span-12">
           <CardHeader title="项目动态" />
-          <ul className="grid gap-x-8 gap-y-1.5 sm:grid-cols-2">
+          <ul className="grid min-w-0 gap-x-8 gap-y-1.5 sm:grid-cols-2">
             {data.activities.slice(0, 10).map((a) => (
-              <li key={a.id} className="flex items-baseline gap-2 text-xs">
+              <li key={a.id} className="flex min-w-0 items-baseline gap-2 text-xs">
                 <span className="shrink-0 tabular-nums text-stone-300">{new Date(a.created_at).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })}</span>
                 <span className="min-w-0 flex-1 truncate text-stone-500">{a.summary}</span>
               </li>

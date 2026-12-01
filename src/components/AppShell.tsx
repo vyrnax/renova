@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useNavigate, useParams } from 'react-router-dom';
 import {
-  LayoutDashboard, Layers, ClipboardList, Wallet, Settings, Users,
+  LayoutDashboard, Layers, ClipboardList, Wallet, PieChart, Settings, Users,
   LogOut, ChevronsUpDown, Check,
 } from 'lucide-react';
 import { useAuth, signOut } from '@/hooks/useAuth';
@@ -11,11 +11,11 @@ import { cn } from '@/lib/utils';
 import type { ProjectRow } from '@/types';
 
 const NAV = [
-  { to: '', icon: LayoutDashboard, label: '仪表盘' },
+  { to: '', icon: LayoutDashboard, label: '首页' },
   { to: 'phases', icon: Layers, label: '阶段' },
   { to: 'todos', icon: ClipboardList, label: '待办' },
   { to: 'expenses', icon: Wallet, label: '支出' },
-  { to: 'budget', icon: Wallet, label: '预算分析' },
+  { to: 'budget', icon: PieChart, label: '预算分析' },
   { to: 'members', icon: Users, label: '成员' },
   { to: 'settings', icon: Settings, label: '设置' },
 ];
@@ -91,7 +91,7 @@ export function AppShell() {
       <nav className="safe-bottom fixed inset-x-0 bottom-0 z-30 px-3 pb-2 md:hidden">
         <div className="mx-auto flex max-w-md items-stretch rounded-2xl bg-stone-900/95 p-1 shadow-[0_8px_30px_rgba(28,25,23,0.28)] backdrop-blur">
           {NAV.slice(0, 4).map((n) => (
-            <NavLink key={n.to} to={base + '/' + n.to} end={n.to === ''}>
+            <NavLink key={n.to} to={base + '/' + n.to} end={n.to === ''} className="flex-1">
               {({ isActive }) => (
                 <span className={cn(
                   'flex flex-1 flex-col items-center gap-0.5 rounded-xl py-2 text-[10px]',
