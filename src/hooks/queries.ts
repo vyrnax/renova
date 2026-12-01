@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabase';
+import { isMock, mockProjects, mockPhases, mockMaterials, mockExpenses, mockChecklist, mockMembers, mockFiles, mockCategories, mockTemplates, mockDashboard } from '@/lib/mock';
 import type {
   ProjectRow, PhaseRow, MaterialRow, Expense, ChecklistItem,
   ProjectMember, ProjectFile, Category, PhaseTemplate, DashboardData, Material, Phase,
@@ -35,6 +36,7 @@ export function useProjects() {
   return useQuery({
     queryKey: qk.projects,
     queryFn: async () => {
+      if (isMock()) return mockProjects;
       const { data, error } = await supabase.rpc('my_projects');
       if (error) throw error;
       return (data ?? []) as ProjectRow[];
@@ -100,6 +102,7 @@ export function useDashboard(pid: string | null) {
     queryKey: qk.dashboard(pid ?? ''),
     enabled: !!pid,
     queryFn: async () => {
+      if (isMock()) return mockDashboard;
       const { data, error } = await supabase.rpc('get_dashboard', { p_project: pid });
       if (error) throw error;
       return data as DashboardData;
@@ -113,6 +116,7 @@ export function usePhases(pid: string | null) {
     queryKey: qk.phases(pid ?? ''),
     enabled: !!pid,
     queryFn: async () => {
+      if (isMock()) return mockPhases;
       const { data, error } = await supabase
         .from('v_phases').select('*').eq('project_id', pid!).order('sort_order');
       if (error) throw error;
@@ -154,6 +158,7 @@ export function useChecklist(pid: string | null) {
     queryKey: qk.checklist(pid ?? ''),
     enabled: !!pid,
     queryFn: async () => {
+      if (isMock()) return mockChecklist;
       const { data, error } = await supabase
         .from('phase_checklist_items').select('*').eq('project_id', pid!).order('sort_order');
       if (error) throw error;
@@ -184,6 +189,7 @@ export function useMaterials(pid: string | null) {
     queryKey: qk.materials(pid ?? ''),
     enabled: !!pid,
     queryFn: async () => {
+      if (isMock()) return mockMaterials;
       const { data, error } = await supabase
         .from('v_materials').select('*').eq('project_id', pid!).order('sort_order');
       if (error) throw error;
@@ -225,6 +231,7 @@ export function useExpenses(pid: string | null) {
     queryKey: qk.expenses(pid ?? ''),
     enabled: !!pid,
     queryFn: async () => {
+      if (isMock()) return mockExpenses;
       const { data, error } = await supabase
         .from('expenses').select('*').eq('project_id', pid!).order('paid_date', { ascending: false });
       if (error) throw error;
@@ -266,6 +273,7 @@ export function useMembers(pid: string | null) {
     queryKey: qk.members(pid ?? ''),
     enabled: !!pid,
     queryFn: async () => {
+      if (isMock()) return mockMembers;
       const { data, error } = await supabase
         .from('project_members').select('*').eq('project_id', pid!).order('created_at');
       if (error) throw error;
@@ -310,6 +318,7 @@ export function useFiles(pid: string | null, phaseId?: string | null) {
     queryKey: [...qk.files(pid ?? ''), phaseId ?? 'all'],
     enabled: !!pid,
     queryFn: async () => {
+      if (isMock()) return mockFiles;
       let query = supabase.from('project_files').select('*').eq('project_id', pid!);
       if (phaseId) query = query.eq('phase_id', phaseId);
       const { data, error } = await query.order('created_at', { ascending: false });
@@ -336,6 +345,7 @@ export function useCategories() {
   return useQuery({
     queryKey: qk.categories,
     queryFn: async () => {
+      if (isMock()) return mockCategories;
       const { data, error } = await supabase.from('categories').select('*').order('sort_order');
       if (error) throw error;
       return (data ?? []) as Category[];
@@ -347,6 +357,7 @@ export function useTemplates() {
   return useQuery({
     queryKey: qk.templates,
     queryFn: async () => {
+      if (isMock()) return mockTemplates;
       const { data, error } = await supabase
         .from('phase_templates').select('*, items:phase_template_items(*)')
         .eq('is_system', true).order('sort_order');
@@ -361,6 +372,7 @@ export function useAllTemplates() {
   return useQuery({
     queryKey: [...qk.templates, 'all'],
     queryFn: async () => {
+      if (isMock()) return mockTemplates;
       const uid = (await supabase.auth.getUser()).data.user?.id;
       const { data, error } = await supabase
         .from('phase_templates')

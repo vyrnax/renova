@@ -162,6 +162,21 @@ create trigger trg_ensure_file_project
   before insert or update on public.project_files
   for each row execute function public.ensure_file_project_match();
 
+-- 枚举 code -> 中文（日志摘要用）
+create or replace function public.phase_status_cn(public.phase_status)
+returns text language sql immutable as $$
+  select case $1
+    when 'not_started' then '未开始' when 'in_progress' then '进行中'
+    when 'paused' then '暂停' when 'completed' then '已完成'
+    when 'delayed' then '延期' end;
+$$;
+create or replace function public.procurement_status_cn(public.procurement_status)
+returns text language sql immutable as $$
+  select case $1
+    when 'to_select' then '待选' when 'selected' then '已选' when 'ordered' then '已下单'
+    when 'arrived' then '已到货' when 'installed' then '已安装' when 'cancelled' then '已取消' end;
+$$;
+
 -- ---------- ③ activity_logs（中文摘要） ----------
 create or replace function public.log_activity()
 returns trigger
@@ -190,14 +205,14 @@ begin
         when 'expenses'   then v_sum := v_name || ' 记录支出「' || new.title || '」¥' || new.amount;
         when 'phases'     then v_sum := v_name || ' 新增阶段「' || new.name || '」';
         when 'project_files' then v_sum := v_name || ' 上传文件「' || new.file_name || '」';
-        when 'project_members' then v_sum := v_name || ' 邀请成员 ' || new.user_email;
+        when 'project_members' then v_sum := v_name || ' 邀请成员 ' || new.user_email || '（' || new.role || '）';
         else v_sum := v_name || ' 新增了一条记录';
       end case;
     when 'UPDATE' then
       case v_ent
         when 'materials' then
           if new.procurement_status is distinct from old.procurement_status then
-            v_sum := v_name || ' 将明细「' || new.name || '」的采购状态改为 ' || new.procurement_status;
+            v_sum := v_name || ' 将明细「' || new.name || '」的采购状态改为 ' || public.procurement_status_cn(new.procurement_status);
           elsif new.name is distinct from old.name then
             v_sum := v_name || ' 更新明细「' || coalesce(nullif(old.name,''),'') || '」为「' || new.name || '」';
           else v_sum := v_name || ' 更新明细「' || new.name || '」';
@@ -206,7 +221,7 @@ begin
           v_sum := v_name || ' 修改支出「' || new.title || '」为 ¥' || new.amount;
         when 'phases' then
           if new.status is distinct from old.status then
-            v_sum := v_name || ' 将阶段「' || new.name || '」状态改为 ' || new.status;
+            v_sum := v_name || ' 将阶段「' || new.name || '」状态改为 ' || public.phase_status_cn(new.status);
           else v_sum := v_name || ' 更新阶段「' || new.name || '」';
           end if;
         when 'phase_checklist_items' then
