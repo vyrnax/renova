@@ -46,7 +46,8 @@ export default function BudgetPage() {
               <thead>
                 <tr className="border-b border-slate-100 text-left text-xs text-slate-400">
                   <th className="pb-2 font-normal">类别</th><th className="pb-2 text-right font-normal">预算</th>
-                  <th className="pb-2 text-right font-normal">实际</th><th className="pb-2 text-right font-normal">差额</th>
+                  <th className="pb-2 text-right font-normal">实际</th><th className="pb-2 text-right font-normal">增项</th>
+                  <th className="pb-2 text-right font-normal">差额</th>
                   <th className="pb-2 text-right font-normal">使用率</th>
                 </tr>
               </thead>
@@ -56,6 +57,7 @@ export default function BudgetPage() {
                     <td className="py-2.5">{c.category_name}</td>
                     <td className="py-2.5 text-right text-slate-500">{fmtMoneyExact(c.planned)}</td>
                     <td className="py-2.5 text-right font-medium">{fmtMoneyExact(c.actual)}</td>
+                    <td className="py-2.5 text-right">{Number(c.adjustment) > 0 ? <span className="text-red-600">{fmtMoneyExact(c.adjustment)}</span> : <span className="text-slate-200">-</span>}</td>
                     <td className={`py-2.5 text-right ${c.diff < 0 ? 'text-red-500' : 'text-slate-400'}`}>{fmtMoneyExact(c.diff)}</td>
                     <td className="py-2.5 text-right">
                       {c.usage_rate != null

@@ -26,11 +26,15 @@ export default function DashboardPage() {
   const b = data.budget;
   const spent = Number(b.actual);
   const budget = Number(b.total_budget);
-  const remaining = budget - spent;
-  const usedPct = budget > 0 ? Math.min(100, (spent / budget) * 100) : 0;
+  const committed = Number(b.committed ?? 0);
+  const adjustment = Number(b.adjustment ?? 0);
+  // 可用余额按"已承诺"扣：下单未付的钱已经退不掉了，不能当没发生
+  const remaining = budget - Math.max(committed, spent);
+  const usedPct = budget > 0 ? Math.min(100, (Math.max(committed, spent) / budget) * 100) : 0;
   const current = data.phases.find((p) => p.status === 'in_progress') ?? data.phases.find((p) => p.status !== 'completed');
   const delayed = data.phases.filter((p) => p.is_delayed).length;
   const overCats = b.by_category.filter((c) => (c.usage_rate ?? 0) > 100).length;
+  const reworks = data.todos.filter((x) => x.kind === 'rework').length;
 
   return (
     <div className="grid gap-4 lg:grid-cols-12">
@@ -51,11 +55,23 @@ export default function DashboardPage() {
             {current && (
               <div className="mt-3 max-w-xs"><ProgressBar value={current.progress} /></div>
             )}
-            <div className="mt-5 grid grid-cols-3 gap-px overflow-hidden rounded-lg bg-stone-200">
-              <Stat label="已支出" value={fmtMoney(spent)} sub={budget > 0 ? `${usedPct.toFixed(0)}% 预算` : undefined} />
-              <Stat label="剩余" value={fmtMoney(remaining)} tone={remaining < 0 ? 'text-red-600' : undefined} sub={budget > 0 ? `共 ${fmtMoney(budget)}` : undefined} />
-              <Stat label="待办" value={`${data.todos.length}`} sub={delayed > 0 ? `${delayed} 个延期` : undefined} tone={delayed > 0 ? 'text-red-600' : undefined} />
+            {/* 资金四栏：预算 -> 承诺 -> 实付 -> 可用，顺着装修花钱的时间线读 */}
+            <div className="mt-5 grid grid-cols-2 gap-px overflow-hidden rounded-lg bg-stone-200 sm:grid-cols-4">
+              <Stat label="总预算" value={fmtMoney(budget)} />
+              <Stat label="已承诺" value={fmtMoney(committed)} sub="下单未退" />
+              <Stat label="已支出" value={fmtMoney(spent)}
+                sub={adjustment > 0 ? `含增项 ${fmtMoney(adjustment)}` : undefined}
+                tone={adjustment > 0 ? undefined : undefined} />
+              <Stat label="还可用" value={fmtMoney(remaining)}
+                tone={remaining < 0 ? 'text-red-600' : undefined}
+                sub={remaining < 0 ? '已透支' : `用掉 ${usedPct.toFixed(0)}%`} />
             </div>
+            {adjustment > 0 && (
+              <p className="mt-2 text-xs text-stone-400">
+                增项合计 <b className="text-red-600">{fmtMoney(adjustment)}</b>
+                ，占已支出 {spent > 0 ? ((adjustment / spent) * 100).toFixed(0) : '-'}%
+              </p>
+            )}
             {data.project.expected_end_date && (
               <p className="mt-3 text-xs text-stone-400">
                 合同预计完工 {data.project.expected_end_date}
@@ -68,7 +84,7 @@ export default function DashboardPage() {
 
       {/* ---- 左：阶段进度主线 ---- */}
       <Card className="min-w-0 p-5 lg:col-span-7">
-        <CardHeader title="阶段进度" extra={<Link className="flex items-center gap-0.5 text-xs text-stone-400 hover:text-stone-800" to="phases">全部<ArrowUpRight size={12} /></Link>} />
+        <CardHeader title={<span className="flex items-center gap-1.5">阶段进度{delayed > 0 && <span className="rounded bg-red-50 px-1.5 py-0.5 text-[11px] font-normal text-red-600">{delayed} 个延期</span>}</span>} extra={<Link className="flex items-center gap-0.5 text-xs text-stone-400 hover:text-stone-800" to="phases">全部<ArrowUpRight size={12} /></Link>} />
         <div className="space-y-3.5">
           {data.phases.map((p) => (
             <button key={p.id} className="group block w-full text-left" onClick={() => nav(`phases/${p.id}`)}>
@@ -151,20 +167,20 @@ export default function DashboardPage() {
 
       {/* ---- 待办 ---- */}
       <Card className="min-w-0 p-5 lg:col-span-7">
-        <CardHeader title="待办提醒" extra={<Link className="flex items-center gap-0.5 text-xs text-stone-400 hover:text-stone-800" to="todos">全部<ArrowUpRight size={12} /></Link>} />
+        <CardHeader title={<span className="flex items-center gap-1.5">待办提醒{reworks > 0 && <span className="rounded bg-red-50 px-1.5 py-0.5 text-[11px] font-normal text-red-600">{reworks} 项待整改</span>}</span>} extra={<Link className="flex items-center gap-0.5 text-xs text-stone-400 hover:text-stone-800" to="todos">全部<ArrowUpRight size={12} /></Link>} />
         {data.todos.length === 0 ? (
           <p className="py-3 text-center text-xs text-stone-400">没有待办，可以歇会儿</p>
         ) : (
           <ul className="-my-1 divide-y divide-stone-100">
             {data.todos.slice(0, 6).map((t) => (
               <li key={t.kind + t.id}>
-                <button className="group flex w-full items-center gap-3 py-2.5 text-left" onClick={() => nav(`phases/${t.phase_id}?tab=${t.kind === 'acceptance' ? 'plan' : 'items'}`)}>
+                <button className="group flex w-full items-center gap-3 py-2.5 text-left" onClick={() => nav(`phases/${t.phase_id}?tab=${t.kind === 'purchase' || t.kind === 'pending_owner' ? 'items' : 'plan'}`)}>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[13px] text-stone-700 group-hover:text-stone-900">{t.title}</span>
                     <span className="text-xs text-stone-400">{t.phase_name}</span>
                   </span>
-                  <Badge code={t.kind === 'acceptance' ? 'in_progress' : t.kind === 'purchase' ? 'self' : 'pending'}
-                    text={t.kind === 'acceptance' ? '验收' : t.kind === 'purchase' ? '待购' : '归属待定'} />
+                  <Badge code={t.kind === 'rework' ? 'failed' : t.kind === 'acceptance' ? 'in_progress' : t.kind === 'purchase' ? 'self' : 'pending'}
+                    text={t.kind === 'rework' ? '待整改' : t.kind === 'acceptance' ? '验收' : t.kind === 'purchase' ? '待购' : '归属待定'} />
                   <ArrowUpRight size={13} className="shrink-0 text-stone-200 group-hover:text-stone-500" />
                 </button>
               </li>

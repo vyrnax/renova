@@ -5,6 +5,7 @@ import { friendlyError } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input, Field, Select } from '@/components/ui/input';
 import { Sheet } from '@/components/ui/sheet';
+import { SpaceInput } from '@/components/SpaceInput';
 import type { MaterialRow, ProcurementType, ProcurementStatus } from '@/types';
 
 interface Props {
@@ -20,6 +21,7 @@ const EMPTY = {
   unit_price: '', budget_amount: '', procurement_type: 'pending' as ProcurementType,
   procurement_status: 'to_select' as ProcurementStatus, supplier: '', supplier_url: '',
   order_date: '', arrival_date: '', install_date: '', counts_in_budget: true, notes: '',
+  space: '', lead_time: '', order_deadline: '',
 };
 
 /** 明细编辑抽屉：新建/编辑合一；预算金额默认 = 数量 × 单价，可手动覆盖 */
@@ -30,6 +32,7 @@ export function MaterialSheet({ open, onOpenChange, pid, phaseId, material }: Pr
   const upsert = useUpsertMaterial();
   const del = useDeleteMaterial();
   const { data: categories } = useCategories();
+  const selectedCat = categories?.find((c) => c.id === form.category_id) ?? null;
 
   useEffect(() => {
     if (!open) return;
@@ -43,6 +46,8 @@ export function MaterialSheet({ open, onOpenChange, pid, phaseId, material }: Pr
       supplier: material.supplier ?? '', supplier_url: material.supplier_url ?? '',
       order_date: material.order_date ?? '', arrival_date: material.arrival_date ?? '', install_date: material.install_date ?? '',
       counts_in_budget: material.counts_in_budget, notes: material.notes ?? '',
+      space: material.space ?? '', lead_time: material.lead_time ?? '',
+      order_deadline: material.order_deadline ?? '',
     } : { ...EMPTY });
   }, [open, material]);
 
@@ -84,6 +89,15 @@ export function MaterialSheet({ open, onOpenChange, pid, phaseId, material }: Pr
           </Field>
           <Field label="品牌型号"><Input value={form.brand_model} onChange={(e) => setForm({ ...form, brand_model: e.target.value })} placeholder="如：马可波罗" /></Field>
         </div>
+        {selectedCat?.guidance && (
+          <div className="rounded-xl border border-primary-100 bg-primary-50/60 px-3 py-2.5">
+            <p className="text-[11px] font-medium tracking-wide text-primary-700">
+              {selectedCat.name} · 选购要点
+            </p>
+            <p className="mt-1 text-xs leading-5 text-stone-600">{selectedCat.guidance}</p>
+          </div>
+        )}
+
         <Field label="规格 / 尺寸"><Input value={form.spec} onChange={(e) => setForm({ ...form, spec: e.target.value })} placeholder="如：800×800mm 哑光" /></Field>
         <div className="grid grid-cols-3 gap-3">
           <Field label="数量"><Input type="number" min={0} step="0.01" value={form.quantity} onChange={(e) => setForm({ ...form, quantity: e.target.value })} /></Field>
@@ -107,6 +121,20 @@ export function MaterialSheet({ open, onOpenChange, pid, phaseId, material }: Pr
             onChange={(e) => { setTouchedBudget(true); setForm({ ...form, budget_amount: e.target.value }); }} />
           {!touchedBudget && autoBudget > 0 && <p className="mt-1 text-xs text-slate-400">自动 = 数量 × 单价，可直接修改覆盖</p>}
         </Field>
+        <SpaceInput value={form.space} onChange={(v) => setForm({ ...form, space: v })} />
+
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="预计交期">
+            <Input value={form.lead_time} onChange={(e) => setForm({ ...form, lead_time: e.target.value })} placeholder="如：定制 45 天" />
+          </Field>
+          <Field label="最晚下单日">
+            <Input type="date" value={form.order_deadline} onChange={(e) => setForm({ ...form, order_deadline: e.target.value })} />
+          </Field>
+        </div>
+        {form.order_deadline && (
+          <p className="-mt-2 text-xs text-slate-400">过了这天还没下单，仪表盘会提醒你影响工期</p>
+        )}
+
         <Field label="商家 / 链接"><Input value={form.supplier} onChange={(e) => setForm({ ...form, supplier: e.target.value })} placeholder="店名或购买链接" /></Field>
         <div className="grid grid-cols-3 gap-3">
           <Field label="下单日"><Input type="date" value={form.order_date} onChange={(e) => setForm({ ...form, order_date: e.target.value })} /></Field>

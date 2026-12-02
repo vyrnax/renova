@@ -1,9 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabase';
-import { isMock, mockProjects, mockPhases, mockMaterials, mockExpenses, mockChecklist, mockMembers, mockFiles, mockCategories, mockTemplates, mockDashboard } from '@/lib/mock';
+import { isMock, mockProjects, mockPhases, mockMaterials, mockExpenses, mockChecklist, mockMembers, mockFiles, mockCategories, mockTemplates, mockDashboard, mockSiteLogs } from '@/lib/mock';
 import type {
   ProjectRow, PhaseRow, MaterialRow, Expense, ChecklistItem,
-  ProjectMember, ProjectFile, Category, PhaseTemplate, DashboardData, Material, Phase,
+  ProjectMember, ProjectFile, Category, PhaseTemplate, DashboardData, Material, Phase, SiteLog,
 } from '@/types';
 
 /** QueryKey 工厂：失效范围一目了然 */
@@ -20,6 +20,7 @@ export const qk = {
   members: (pid: string) => ['projects', pid, 'members'] as const,
   categories: ['categories'] as const,
   templates: ['templates'] as const,
+  siteLogs: (pid: string) => ['projects', pid, 'site-logs'] as const,
 };
 
 /** 全局失效工具：任何写操作后刷新项目相关缓存 */
@@ -321,6 +322,8 @@ export function useFiles(pid: string | null, phaseId?: string | null) {
       if (isMock()) return mockFiles;
       let query = supabase.from('project_files').select('*').eq('project_id', pid!);
       if (phaseId) query = query.eq('phase_id', phaseId);
+      // 现场记录名下的照片属于「现场」，不在图纸里重复出现
+      query = query.is('site_log_id', null);
       const { data, error } = await query.order('created_at', { ascending: false });
       if (error) throw error;
       return (data ?? []) as ProjectFile[];
@@ -394,5 +397,47 @@ export function useSavePhaseAsTemplate() {
       return data;
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: qk.templates }),
+  });
+}
+// ---------- 现场记录 ----------
+export function useSiteLogs(pid: string | null) {
+  return useQuery({
+    queryKey: qk.siteLogs(pid ?? ''),
+    enabled: !!pid,
+    queryFn: async () => {
+      if (isMock()) return mockSiteLogs;
+      const { data, error } = await supabase
+        .from('site_logs').select('*').eq('project_id', pid!)
+        .order('log_date', { ascending: false }).order('created_at', { ascending: false });
+      if (error) throw error;
+      return (data ?? []) as SiteLog[];
+    },
+  });
+}
+
+export function useUpsertSiteLog() {
+  const inv = useInvalidate();
+  return useMutation({
+    mutationFn: async (log: Partial<SiteLog> & { id?: string }) => {
+      if (log.id) {
+        const { error } = await supabase.from('site_logs').update(log).eq('id', log.id);
+        if (error) throw error;
+      } else {
+        const { error } = await supabase.from('site_logs').insert(log);
+        if (error) throw error;
+      }
+    },
+    onSuccess: (_d, v) => v.project_id && inv(v.project_id),
+  });
+}
+
+export function useDeleteSiteLog() {
+  const inv = useInvalidate();
+  return useMutation({
+    mutationFn: async ({ id, projectId }: { id: string; projectId: string }) => {
+      const { error } = await supabase.from('site_logs').delete().eq('id', id);
+      if (error) throw error;
+      inv(projectId);
+    },
   });
 }

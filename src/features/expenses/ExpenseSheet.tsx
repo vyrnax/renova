@@ -6,6 +6,7 @@ import { friendlyError } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input, Field, Select } from '@/components/ui/input';
 import { Sheet } from '@/components/ui/sheet';
+import { SpaceInput } from '@/components/SpaceInput';
 import type { Expense, MaterialRow } from '@/types';
 
 interface Props {
@@ -22,6 +23,7 @@ export function ExpenseSheet({ open, onOpenChange, pid, expense, presetMaterial 
   const [form, setForm] = useState({
     title: '', amount: '', paid_date: today(), category_id: '',
     payment_method: 'wechat', supplier: '', phase_id: '', material_id: '', notes: '',
+    space: '', is_adjustment: false,
   });
   const [err, setErr] = useState('');
   const upsert = useUpsertExpense();
@@ -37,6 +39,7 @@ export function ExpenseSheet({ open, onOpenChange, pid, expense, presetMaterial 
         category_id: expense.category_id ?? '', payment_method: expense.payment_method,
         supplier: expense.supplier ?? '', phase_id: expense.phase_id ?? '',
         material_id: expense.material_id ?? '', notes: expense.notes ?? '',
+        space: expense.space ?? '', is_adjustment: expense.is_adjustment,
       });
     } else if (presetMaterial) {
       setForm((f) => ({
@@ -65,6 +68,7 @@ export function ExpenseSheet({ open, onOpenChange, pid, expense, presetMaterial 
         supplier: form.supplier || null,
         phase_id: form.phase_id || null, material_id: form.material_id || null,
         notes: form.notes || null,
+        space: form.space || null, is_adjustment: form.is_adjustment,
       });
       onOpenChange(false);
     } catch (e) { setErr(friendlyError(e)); }
@@ -100,6 +104,17 @@ export function ExpenseSheet({ open, onOpenChange, pid, expense, presetMaterial 
           </Field>
           <Field label="商家"><Input value={form.supplier} onChange={(e) => setForm({ ...form, supplier: e.target.value })} /></Field>
         </div>
+        <SpaceInput value={form.space} onChange={(v) => setForm({ ...form, space: v })} />
+
+        <label className="flex items-start gap-2 rounded-xl bg-slate-50 px-3 py-2.5 text-sm">
+          <input type="checkbox" className="mt-0.5" checked={form.is_adjustment}
+            onChange={(e) => setForm({ ...form, is_adjustment: e.target.checked })} />
+          <span>
+            合同外增项
+            <span className="block text-xs text-slate-400">勾选后单独汇总，用来盯"钱是怎么多出去的"</span>
+          </span>
+        </label>
+
         <Field label="备注"><Input value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></Field>
         {presetMaterial && <p className="text-xs text-primary-600">将关联到明细「{presetMaterial.name}」，计入其实际支出</p>}
         {err && <p className="text-sm text-red-500">{err}</p>}

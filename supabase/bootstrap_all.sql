@@ -1,7 +1,9 @@
 -- =====================================================================
--- Renova 装修进度管理 · 一次性初始化脚本(0001~0007 + seed 合并版)
+-- Renova 装修进度管理 · 一次性初始化脚本(0001~0011 + seed 合并版)
 -- 用法: Supabase Dashboard -> SQL Editor -> 全选粘贴运行
--- 本地自托管栈请用: python scripts/init_db_local.py --reset
+-- 本地自托管栈: python scripts/init_db_local.py --reset
+-- 注意: ‘failed’ 等枚举值由 0008 新增，若整段被包成单事务可能报 unsafe use of new value;
+--       此时把 0008 与 0009 分两次执行即可(本地脚本已分事务，无此问题)
 -- =====================================================================
 -- 第 0 步 · 安全重置（清掉上次报错残留）
 drop schema if exists public cascade;
@@ -1456,6 +1458,538 @@ create trigger trg_protect_project_owner
   for each row execute function public.protect_project_owner();
 
 -- =====================================================================
+-- Renova · 0008_absorb_schema.sql
+-- 吸收筑记（renovation-progress-tracker）优点 · 结构层
+--
+-- 取舍原则：能派生的不新增字段，能用状态表达的不再建一张表，
+--          避免"两处改一处忘"和两套并行的类别体系。
+--
+-- ① 空间维度 space：装修现场沟通天然按房间说（厨房/主卫/全屋）
+-- ② 交期 lead_time + 最晚下单日 order_deadline：定制类订晚一天，工期卡死一周
+-- ③ 增项标记 is_adjustment：合同外多花的钱，是装修超支的主要来源
+-- ④ 验收不合格态 failed + 整改说明/完成时间：用状态表达，不另建 Issue 表
+-- ⑤ 现场记录 site_logs：施工留证与时间线，照片复用 project_files
+--
+-- 注意：ALTER TYPE ADD VALUE 在本事务内不可被后续语句使用，
+--      因此依赖 'failed' 的视图/RPC/触发器全部放到 0009。
+-- =====================================================================
+
+-- ---------- ① 空间维度 ----------
+alter table public.materials            add column space text;
+alter table public.expenses             add column space text;
+alter table public.phase_checklist_items add column space text;
+
+comment on column public.materials.space is '使用空间，如 全屋/客厅/厨房/主卫；自由填写，前端提供常用候选';
+
+-- ---------- ② 交期与最晚下单日 ----------
+alter table public.materials
+  add column lead_time text,
+  add column order_deadline date;
+
+comment on column public.materials.lead_time is '预计交期，如"45 天""定制 60 天"，自由文本';
+comment on column public.materials.order_deadline is '最晚下单日：过了这天仍未下单即为风险，由阶段开工日倒推';
+
+-- ---------- ③ 增项标记 ----------
+alter table public.expenses
+  add column is_adjustment boolean not null default false;
+
+comment on column public.expenses.is_adjustment is '合同外增项：计入已支出，同时单独汇总，用于判断超支来源';
+
+-- ---------- ④ 验收不合格与整改 ----------
+-- ADD VALUE 不可重复执行，包成条件式，便于 bootstrap 反复运行
+do $$ begin
+  if not exists (select 1 from pg_enum e join pg_type t on t.oid = e.enumtypid
+                 where t.typname = 'checklist_status' and e.enumlabel = 'failed') then
+    alter type public.checklist_status add value 'failed';
+  end if;
+end $$;
+
+alter table public.phase_checklist_items
+  add column fail_note text,
+  add column fixed_at timestamptz;
+
+comment on column public.phase_checklist_items.fail_note is '不合格说明：哪里不行、要求怎么改';
+comment on column public.phase_checklist_items.fixed_at is '整改完成时间：failed -> done 时自动写入';
+
+-- ---------- ⑤ 现场记录 ----------
+create table public.site_logs (
+  id          uuid primary key default gen_random_uuid(),
+  project_id  uuid not null references public.projects (id) on delete cascade,
+  phase_id    uuid references public.phases (id) on delete set null,
+  space       text,
+  log_date    date not null default current_date,
+  content     text not null check (char_length(content) between 1 and 4000),
+  created_by  uuid references auth.users (id) on delete set null,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now()
+);
+comment on table public.site_logs is '现场记录：今天做了什么、发现什么问题，配照片留证';
+
+-- 照片挂到记录上（复用 project_files 与既有上传/签名/压缩链路）
+alter table public.project_files
+  add column site_log_id uuid references public.site_logs (id) on delete cascade;
+
+-- site_logs 的 project_id 校验：复用 ensure_file_project_match（允许 phase_id 为空，只挂项目）
+drop trigger if exists trg_ensure_site_log_project on public.site_logs;
+create trigger trg_ensure_site_log_project
+  before insert or update on public.site_logs
+  for each row execute function public.ensure_file_project_match();
+
+-- updated_at 自动维护
+drop trigger if exists trg_touch_site_logs on public.site_logs;
+create trigger trg_touch_site_logs
+  before update on public.site_logs
+  for each row execute function public.touch_updated_at();
+
+-- ---------- RLS：与 phases 同构（成员读写） ----------
+alter table public.site_logs enable row level security;
+create policy "site_logs_select" on public.site_logs for select using ( public.can_view(project_id) );
+create policy "site_logs_insert" on public.site_logs for insert with check ( public.can_edit(project_id) );
+create policy "site_logs_update" on public.site_logs for update using ( public.can_edit(project_id) ) with check ( public.can_edit(project_id) );
+create policy "site_logs_delete" on public.site_logs for delete using ( public.can_edit(project_id) );
+
+grant select, insert, update, delete on public.site_logs to anon, authenticated, service_role;
+
+-- ---------- 索引 ----------
+create index idx_materials_space      on public.materials (project_id, space);
+create index idx_materials_deadline   on public.materials (project_id, order_deadline);
+create index idx_expenses_adjustment  on public.expenses (project_id, is_adjustment);
+create index idx_site_logs_project    on public.site_logs (project_id, log_date desc);
+create index idx_site_logs_phase      on public.site_logs (phase_id);
+create index idx_files_site_log       on public.project_files (site_log_id);
+
+-- ---------- 模板支持"选购要点"类型（space 与交期不进模板，属实例数据） ----------
+do $$ begin
+  if not exists (select 1 from pg_enum e join pg_type t on t.oid = e.enumtypid
+                 where t.typname = 'checklist_item_type' and e.enumlabel = 'shopping_guide') then
+    alter type public.checklist_item_type add value 'shopping_guide';
+  end if;
+end $$;
+
+-- =====================================================================
+-- Renova · 0009_absorb_logic.sql
+-- 吸收筑记优点 · 逻辑层（依赖 0008 新增的 'failed' 枚举值，必须分开执行）
+--
+-- ① v_materials：透出空间/交期/最晚下单日，并派生"该下单了没下单"
+-- ② v_costs：按类别拆出增项金额，让超支来源一眼可见
+-- ③ get_dashboard：新增交期风险 + 整改待办 + 增项汇总
+-- ④ 整改闭环：验收项标记完成时自动记录整改时间
+-- ⑤ 活动日志：状态中文映射补全 + 现场记录摘要
+-- =====================================================================
+
+drop view if exists public.v_materials;
+drop view if exists public.v_costs;
+
+-- ---------- ① v_materials ----------
+create or replace view public.v_materials
+with (security_invoker = on) as
+select
+  m.*,
+  coalesce(e.actual_amount, 0) as actual_amount,
+  (m.budget_amount - coalesce(e.actual_amount, 0)) as budget_diff,
+  (m.counts_in_budget and coalesce(e.actual_amount, 0) > m.budget_amount) as is_over_budget,
+  -- 最晚下单日已过、却仍未下单 => 需要立刻处理
+  ( m.order_deadline is not null
+    and m.order_deadline < (current_date at time zone 'Asia/Shanghai')::date
+    and m.procurement_status in ('to_select','selected')
+  ) as is_order_overdue,
+  c.name as category_name,
+  ph.name as phase_name
+from public.materials m
+left join lateral (
+  select sum(x.amount) as actual_amount
+  from public.expenses x
+  where x.material_id = m.id
+) e on true
+left join public.categories c on c.id = m.category_id
+join public.phases ph on ph.id = m.phase_id;
+
+-- ---------- ② v_costs：预算/实际/增项 ----------
+create or replace view public.v_costs
+with (security_invoker = on) as
+with mp as (
+  select project_id, category_id, sum(budget_amount) as planned
+  from public.materials
+  where counts_in_budget
+  group by 1, 2
+),
+ep as (
+  select project_id, category_id,
+         sum(amount) as actual,
+         sum(amount) filter (where is_adjustment) as adjustment
+  from public.expenses
+  group by 1, 2
+),
+j as (
+  select coalesce(mp.project_id, ep.project_id) as project_id,
+         coalesce(mp.category_id, ep.category_id) as category_id,
+         coalesce(mp.planned, 0) as planned,
+         coalesce(ep.actual, 0) as actual,
+         coalesce(ep.adjustment, 0) as adjustment
+  from mp
+  full join ep
+    on ep.project_id = mp.project_id
+   and ep.category_id is not distinct from mp.category_id
+)
+select j.project_id, j.category_id, j.planned, j.actual, j.adjustment,
+       j.planned - j.actual as diff,
+       case when j.planned > 0
+            then round(j.actual * 100.0 / j.planned, 1)
+            else null end as usage_rate
+from j
+join public.projects p on p.id = j.project_id;
+
+-- ---------- ④ 整改闭环：验收项转完成时记录时间 ----------
+create or replace function public.stamp_fix_time()
+returns trigger
+language plpgsql
+as $$
+begin
+  if new.status = 'done' and old.status = 'failed' then
+    new.fixed_at = now();
+  elsif new.status <> 'failed' then
+    new.fail_note = null;
+  end if;
+  return new;
+end; $$;
+
+drop trigger if exists trg_stamp_fix_time on public.phase_checklist_items;
+create trigger trg_stamp_fix_time
+  before update on public.phase_checklist_items
+  for each row execute function public.stamp_fix_time();
+
+-- ---------- ⑤ 状态中文映射补全 ----------
+create or replace function public.checklist_status_cn(public.checklist_status)
+returns text language sql immutable as $$
+  select case $1
+    when 'pending' then '未完成' when 'done' then '已完成'
+    when 'skipped' then '已跳过' when 'failed' then '不合格' end;
+$$;
+grant execute on function public.checklist_status_cn(public.checklist_status) to anon, authenticated, service_role;
+
+-- ---------- ⑤ 活动日志：补现场记录 + 整改语义 + 交期字段 ----------
+create or replace function public.log_activity()
+returns trigger
+language plpgsql security definer
+set search_path = ''
+as $$
+declare
+  v_actor uuid := (select auth.uid());
+  v_pid   uuid;
+  v_sum   text;
+  v_name  text;
+  v_ent   text := tg_table_name;
+begin
+  if v_actor is null then return coalesce(new, old); end if;
+
+  v_pid := coalesce(new.project_id, old.project_id);
+
+  select display_name into v_name from public.profiles where id = v_actor;
+  v_name := coalesce(nullif(v_name, ''), '成员');
+
+  case tg_op
+    when 'INSERT' then
+      case v_ent
+        when 'materials'  then v_sum := v_name || ' 新增明细「' || new.name || '」';
+        when 'expenses'   then v_sum := v_name || ' 记录支出「' || new.title || '」¥' || trim_scale(new.amount)
+                                  || case when new.is_adjustment then '（增项）' else '' end;
+        when 'phases'     then v_sum := v_name || ' 新增阶段「' || new.name || '」';
+        when 'project_files' then v_sum := v_name || ' 上传文件「' || new.file_name || '」';
+        when 'project_members' then v_sum := v_name || ' 邀请成员 ' || new.user_email || '（' || new.role || '）';
+        when 'site_logs'  then v_sum := v_name || ' 记录现场'
+                                  || coalesce('（' || (select p.name from public.phases p where p.id = new.phase_id) || '）', '')
+                                  || '：' || left(new.content, 30);
+        when 'phase_checklist_items' then
+          v_sum := v_name || ' 在「' || (select p.name from public.phases p where p.id = new.phase_id)
+                   || '」新增' || case new.type
+                       when 'acceptance' then '验收项' when 'precondition' then '前置条件'
+                       when 'key_point' then '方案要点' when 'risk' then '风险提醒'
+                       when 'shopping_guide' then '选购要点'
+                       else '注意事项' end || '「' || new.title || '」';
+        else v_sum := v_name || ' 新增了一条记录';
+      end case;
+    when 'UPDATE' then
+      case v_ent
+        when 'materials' then
+          if new.procurement_status is distinct from old.procurement_status then
+            v_sum := v_name || ' 将明细「' || new.name || '」的采购状态改为 '
+                     || public.procurement_status_cn(new.procurement_status);
+          elsif new.procurement_type is distinct from old.procurement_type then
+            v_sum := v_name || ' 将明细「' || new.name || '」改为'
+                     || case new.procurement_type when 'self' then '自购'
+                            when 'contractor' then '施工方提供' else '归属待定' end;
+          elsif new.name is distinct from old.name then
+            v_sum := v_name || ' 更新明细「' || old.name || '」为「' || new.name || '」';
+          else v_sum := v_name || ' 更新明细「' || new.name || '」';
+          end if;
+        when 'expenses' then
+          v_sum := v_name || ' 修改支出「' || new.title || '」为 ¥' || trim_scale(new.amount);
+        when 'phases' then
+          if new.status is distinct from old.status then
+            v_sum := v_name || ' 将阶段「' || new.name || '」状态改为 '
+                     || public.phase_status_cn(new.status);
+          elsif new.actual_start_date is distinct from old.actual_start_date then
+            v_sum := v_name || ' 将阶段「' || new.name || '」的实际开工日改为 '
+                     || coalesce(new.actual_start_date::text, '未定');
+          else v_sum := v_name || ' 更新阶段「' || new.name || '」';
+          end if;
+        when 'phase_checklist_items' then
+          if new.status is distinct from old.status then
+            v_sum := v_name || ' 将「' || new.title || '」标记为 ' || public.checklist_status_cn(new.status)
+                     || case when new.status = 'failed' and new.fail_note is not null
+                             then '：' || left(new.fail_note, 40) else '' end;
+          else v_sum := v_name || ' 更新清单项「' || new.title || '」';
+          end if;
+        when 'site_logs' then
+          v_sum := v_name || ' 修改了一条现场记录';
+        when 'project_members' then
+          if new.role is distinct from old.role then
+            v_sum := v_name || ' 将 ' || new.user_email || ' 的角色改为 ' || new.role;
+          end if;
+        else v_sum := v_name || ' 更新了一条记录';
+      end case;
+    when 'DELETE' then
+      case v_ent
+        when 'materials'  then v_sum := v_name || ' 删除明细「' || old.name || '」';
+        when 'expenses'   then v_sum := v_name || ' 删除支出「' || old.title || '」';
+        when 'phases'     then v_sum := v_name || ' 删除阶段「' || old.name || '」';
+        when 'phase_checklist_items' then v_sum := v_name || ' 删除清单项「' || old.title || '」';
+        when 'site_logs'  then v_sum := v_name || ' 删除一条现场记录';
+        when 'project_members' then v_sum := v_name || ' 移除成员 ' || old.user_email;
+        else v_sum := v_name || ' 删除了一条记录';
+      end case;
+  end case;
+
+  if v_sum is not null and v_pid is not null then
+    insert into public.activity_logs (project_id, actor_id, action, entity_type, entity_id, summary)
+    values (v_pid, v_actor, lower(tg_op), v_ent, coalesce(new.id, old.id), v_sum);
+  end if;
+
+  return coalesce(new, old);
+end; $$;
+
+drop trigger if exists trg_log_site_logs on public.site_logs;
+create trigger trg_log_site_logs
+  after insert or update or delete on public.site_logs
+  for each row execute function public.log_activity();
+
+-- ---------- ③ get_dashboard：交期风险 + 整改待办 + 增项汇总 ----------
+create or replace function public.get_dashboard(p_project uuid)
+returns jsonb
+language plpgsql stable security invoker
+set search_path = ''
+as $$
+declare
+  v_proj    public.projects%rowtype;
+  v_result  jsonb;
+  v_total   jsonb;
+  v_phases  jsonb;
+  v_budget  jsonb;
+  v_risks   jsonb;
+  v_todos   jsonb;
+  v_acts    jsonb;
+  v_today   date := (current_date at time zone 'Asia/Shanghai')::date;
+begin
+  select * into v_proj from public.projects where id = p_project;
+  if v_proj.id is null then return '{}'::jsonb; end if;
+
+  select jsonb_build_object(
+    'total', public.calc_project_progress(p_project),
+    'mode',  v_proj.weight_mode,
+    'phase_count', (select count(*) from public.v_phases where project_id = p_project)
+  ) into v_total;
+
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'id', v.id, 'name', v.name, 'status', v.status,
+    'progress', v.progress, 'weight', v.weight,
+    'sort_order', v.sort_order,
+    'is_delayed', v.is_delayed, 'days_left', v.days_left,
+    'planned_end_date', v.planned_end_date,
+    'self_purchase_pending_count', v.self_purchase_pending_count,
+    'acceptance_pending_count', v.acceptance_pending_count
+  ) order by v.sort_order), '[]'::jsonb)
+  into v_phases
+  from public.v_phases v where v.project_id = p_project;
+
+  select jsonb_build_object(
+    'total_budget', v_proj.total_budget,
+    'planned', coalesce((select sum(m.budget_amount) from public.materials m
+                         where m.project_id = p_project and m.counts_in_budget), 0),
+    'actual',  coalesce((select sum(x.amount) from public.expenses x
+                         where x.project_id = p_project), 0),
+    -- 已承诺：已下单/已到货/已安装的明细预算合计。
+    -- 钱虽未全付出去，但合同已签、退不掉，所以"还能花多少"必须按它算。
+    'committed', coalesce((select sum(m.budget_amount) from public.materials m
+                         where m.project_id = p_project and m.counts_in_budget
+                           and m.procurement_status in ('ordered','arrived','installed')), 0),
+    'adjustment', coalesce((select sum(x.amount) from public.expenses x
+                         where x.project_id = p_project and x.is_adjustment), 0),
+    'by_category', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'category_id', c.category_id,
+        'category_name', coalesce(cat.name, '未分类'),
+        'planned', c.planned, 'actual', c.actual,
+        'adjustment', c.adjustment,
+        'diff', c.diff, 'usage_rate', c.usage_rate
+      ) order by c.actual desc)
+      from public.v_costs c
+      left join public.categories cat on cat.id = c.category_id
+      where c.project_id = p_project), '[]'::jsonb)
+  ) into v_budget;
+
+  -- 风险：延期 / 工期临近 / 超支 / 长期暂停 / 最晚下单日已过
+  select coalesce(jsonb_agg(r), '[]'::jsonb) into v_risks
+  from (
+    select jsonb_build_object('kind','delayed_phase','level','high',
+             'title', v.name, 'phase_id', v.id,
+             'detail', '计划完工 ' || v.planned_end_date || '，已超期 ' || (v_today - v.planned_end_date) || ' 天') as r
+    from public.v_phases v
+    where v.project_id = p_project and v.is_delayed
+    union all
+    select jsonb_build_object('kind','due_soon','level','warn',
+             'title', v.name, 'phase_id', v.id,
+             'detail', '距计划完工仅剩 ' || v.days_left || ' 天')
+    from public.v_phases v
+    where v.project_id = p_project and v.status = 'in_progress'
+      and v.days_left between 0 and 7
+    union all
+    select jsonb_build_object('kind','over_budget','level','high',
+             'title', coalesce(cat.name, '未分类'), 'category_id', c.category_id,
+             'detail', '实际 ' || c.actual || ' 已超预算'
+                      || case when c.adjustment > 0 then '，其中增项 ' || c.adjustment else '' end)
+    from public.v_costs c
+    left join public.categories cat on cat.id = c.category_id
+    where c.project_id = p_project and c.planned > 0 and c.actual > c.planned
+    union all
+    select jsonb_build_object('kind','paused_long','level','info',
+             'title', v.name, 'phase_id', v.id,
+             'detail', '该阶段已暂停，请确认是否恢复')
+    from public.v_phases v
+    where v.project_id = p_project and v.status = 'paused'
+    union all
+    select jsonb_build_object('kind','order_deadline','level','high',
+             'title', m.name, 'phase_id', m.phase_id, 'material_id', m.id,
+             'detail', '最晚下单日 ' || m.order_deadline || ' 已过'
+                      || coalesce('（' || m.space || '）', '')
+                      || '，仍未下单会影响工期')
+    from public.v_materials m
+    where m.project_id = p_project and m.is_order_overdue
+  ) s;
+
+  -- 待办：不合格整改 > 验收前置未完成 > 自购未下单 > 归属待定
+  select coalesce(jsonb_agg(t), '[]'::jsonb) into v_todos
+  from (
+    select jsonb_build_object('kind','rework','id', c.id, 'phase_id', c.phase_id,
+             'phase_name', ph.name, 'title', c.title, 'type', c.type,
+             'fail_note', c.fail_note, 'space', c.space) as t
+    from public.phase_checklist_items c
+    join public.phases ph on ph.id = c.phase_id
+    where c.project_id = p_project and c.status = 'failed'
+    union all
+    select jsonb_build_object('kind','acceptance','id', c.id, 'phase_id', c.phase_id,
+             'phase_name', ph.name, 'title', c.title, 'type', c.type, 'space', c.space)
+    from public.phase_checklist_items c
+    join public.phases ph on ph.id = c.phase_id
+    where c.project_id = p_project
+      and c.type in ('acceptance','precondition') and c.status = 'pending'
+    union all
+    select jsonb_build_object('kind','purchase','id', m.id, 'phase_id', m.phase_id,
+             'phase_name', ph.name, 'title', m.name,
+             'procurement_status', m.procurement_status, 'space', m.space)
+    from public.materials m
+    join public.phases ph on ph.id = m.phase_id
+    where m.project_id = p_project
+      and m.procurement_type = 'self'
+      and m.procurement_status in ('to_select','selected')
+    union all
+    select jsonb_build_object('kind','pending_owner','id', m.id, 'phase_id', m.phase_id,
+             'phase_name', ph.name, 'title', m.name, 'space', m.space)
+    from public.materials m
+    join public.phases ph on ph.id = m.phase_id
+    where m.project_id = p_project and m.procurement_type = 'pending'
+  ) s;
+
+  select coalesce(jsonb_agg(a), '[]'::jsonb) into v_acts
+  from (
+    select jsonb_build_object(
+      'id', l.id, 'summary', l.summary, 'created_at', l.created_at,
+      'actor_name', coalesce(nullif(pf.display_name, ''), '成员')
+    ) as a
+    from public.activity_logs l
+    left join public.profiles pf on pf.id = l.actor_id
+    where l.project_id = p_project
+    order by l.created_at desc limit 20
+  ) s;
+
+  select jsonb_build_object(
+    'project', jsonb_build_object(
+      'id', v_proj.id, 'name', v_proj.name, 'status', v_proj.status,
+      'progress_mode', v_proj.progress_mode, 'weight_mode', v_proj.weight_mode,
+      'expected_end_date', v_proj.expected_end_date),
+    'total', coalesce(v_total, '{}'::jsonb),
+    'phases', coalesce(v_phases, '[]'::jsonb),
+    'budget', coalesce(v_budget, '{}'::jsonb),
+    'risks', coalesce(v_risks, '[]'::jsonb),
+    'todos', coalesce(v_todos, '[]'::jsonb),
+    'activities', coalesce(v_acts, '[]'::jsonb)
+  ) into v_result;
+
+  return v_result;
+end; $$;
+
+-- =====================================================================
+-- Renova · 0010_category_guidance.sql
+-- 品类选购要点：筑记的选材经验挂在"品类"上（瓷砖看批次色差、橱柜看封边计价），
+-- 而不是挂在阶段上。用户选完类别，要点就地出现，这才是选东西时的思维顺序。
+-- =====================================================================
+
+alter table public.categories add column guidance text;
+comment on column public.categories.guidance is '选购要点：这个品类该比什么、注意什么';
+
+-- 补齐筑记里有价值的品类经验（幂等：仅在原值为空时写入）
+update public.categories set guidance = v.txt
+from (values
+  ('b0000000-0000-4000-8000-000000000001'::uuid, '关注规格、批次色差、吸水率、损耗率和补货周期；同批号一次买足，避免二次补货色差。'),
+  ('b0000000-0000-4000-8000-000000000002'::uuid, '主材先看环保等级与耐磨性，再问安装辅料是否另算、损耗怎么计。'),
+  ('b0000000-0000-4000-8000-000000000003'::uuid, '辅料最容易被动加价：防水、腻子、胶水认准型号和环保认证，用量按面积核。'),
+  ('b0000000-0000-4000-8000-000000000004'::uuid, '家具先量电梯和门洞尺寸，再问板材等级、五金品牌、送货安装是否另收费。'),
+  ('b0000000-0000-4000-8000-000000000005'::uuid, '家电先锁定尺寸、功率、散热和水电条件，再比价与售后；嵌入式必须在水电前定型号。'),
+  ('b0000000-0000-4000-8000-000000000006'::uuid, '软装等硬装完再买，先量实际尺寸；布艺看遮光和缩水，灯具看色温与显色指数。'),
+  ('b0000000-0000-4000-8000-000000000007'::uuid, '五金别省：合页、滑轨、地漏、角阀决定日常手感，看材质和品牌质保。'),
+  ('b0000000-0000-4000-8000-000000000008'::uuid, '智能设备先确认网络方案（有线回程还是纯无线）和零火/单火，再定品牌生态。')
+) as v(id, txt)
+where public.categories.id = v.id and public.categories.guidance is null;
+
+-- =====================================================================
+-- Renova · 0011_v_materials_guidance.sql
+-- v_materials 透出所属品类的选购要点，明细抽屉里就地提示
+-- =====================================================================
+drop view if exists public.v_materials;
+
+create or replace view public.v_materials
+with (security_invoker = on) as
+select
+  m.*,
+  coalesce(e.actual_amount, 0) as actual_amount,
+  (m.budget_amount - coalesce(e.actual_amount, 0)) as budget_diff,
+  (m.counts_in_budget and coalesce(e.actual_amount, 0) > m.budget_amount) as is_over_budget,
+  ( m.order_deadline is not null
+    and m.order_deadline < (current_date at time zone 'Asia/Shanghai')::date
+    and m.procurement_status in ('to_select','selected')
+  ) as is_order_overdue,
+  c.name as category_name,
+  c.guidance as category_guidance,
+  ph.name as phase_name
+from public.materials m
+left join lateral (
+  select sum(x.amount) as actual_amount
+  from public.expenses x
+  where x.material_id = m.id
+) e on true
+left join public.categories c on c.id = m.category_id
+join public.phases ph on ph.id = m.phase_id;
+
+-- =====================================================================
 -- Renova · seed.sql（系统模板 + 系统类别，幂等可重复执行）
 -- 模板 UUID 固定，on conflict 跳过;本地/云端均可执行
 -- =====================================================================
@@ -1544,10 +2078,14 @@ on conflict do nothing;
 
 
 -- =====================================================================
--- 初始化自检：期望 public_policies=43  storage_policies=4  system_templates=7  system_categories=13
+-- 初始化自检
+-- 期望 public_policies=47  storage_policies=4  system_templates=7
+--       system_categories=13  category_guidance=8  site_logs_table=1
 -- =====================================================================
 select
   (select count(*) from pg_policies where schemaname='public') as public_policies,
   (select count(*) from pg_policies where schemaname='storage' and policyname like 'renova%') as storage_policies,
   (select count(*) from public.phase_templates where is_system) as system_templates,
-  (select count(*) from public.categories where project_id is null) as system_categories;
+  (select count(*) from public.categories where project_id is null) as system_categories,
+  (select count(*) from public.categories where guidance is not null) as category_guidance,
+  (select count(*) from information_schema.tables where table_name='site_logs') as site_logs_table;

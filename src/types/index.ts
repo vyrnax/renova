@@ -88,6 +88,27 @@ export interface ChecklistItem {
   required: boolean;
   status: ChecklistStatus;
   sort_order: number;
+  /** 使用空间 */
+  space: string | null;
+  /** 不合格说明：哪里不行、要求怎么改 */
+  fail_note: string | null;
+  /** 整改完成时间（failed -> done 自动写入） */
+  fixed_at: string | null;
+}
+
+/** 现场记录：今天做了什么、发现什么问题 */
+export interface SiteLog {
+  id: string;
+  project_id: string;
+  phase_id: string | null;
+  space: string | null;
+  log_date: string;
+  content: string;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+  /** 随记录上传的照片（前端关联查询填充） */
+  photos?: ProjectFile[];
 }
 
 export interface Material {
@@ -110,6 +131,12 @@ export interface Material {
   arrival_date: string | null;
   install_date: string | null;
   counts_in_budget: boolean;
+  /** 使用空间：全屋/客厅/厨房/主卫… 自由填写 */
+  space: string | null;
+  /** 预计交期，如"定制 45 天" */
+  lead_time: string | null;
+  /** 最晚下单日：过了仍未下单即影响工期 */
+  order_deadline: string | null;
   notes: string | null;
   sort_order: number;
   created_at: string;
@@ -121,7 +148,11 @@ export interface MaterialRow extends Material {
   actual_amount: number;
   budget_diff: number;
   is_over_budget: boolean;
+  /** 最晚下单日已过但仍未下单 */
+  is_order_overdue: boolean;
   category_name: string | null;
+  /** 所属品类的选购要点，选中类别后在抽屉里就地显示 */
+  category_guidance: string | null;
   phase_name: string;
 }
 
@@ -137,6 +168,10 @@ export interface Expense {
   payment_method: PaymentMethod;
   supplier: string | null;
   receipt_file_id: string | null;
+  /** 使用空间 */
+  space: string | null;
+  /** 合同外增项：计入已支出，同时单独汇总 */
+  is_adjustment: boolean;
   notes: string | null;
   created_at: string;
   created_by: string | null;
@@ -148,6 +183,8 @@ export interface Category {
   name: string;
   kind: 'material' | 'expense' | 'both';
   sort_order: number;
+  /** 选购要点 */
+  guidance?: string | null;
 }
 
 export interface ProjectFile {
@@ -155,6 +192,7 @@ export interface ProjectFile {
   project_id: string;
   phase_id: string | null;
   file_type: FileType;
+  site_log_id: string | null;
   storage_path: string;
   file_name: string;
   mime_type: string | null;
@@ -189,6 +227,8 @@ export interface CostRow {
   category_id: string | null;
   planned: number;
   actual: number;
+  /** 其中增项金额 */
+  adjustment: number;
   diff: number;
   usage_rate: number | null;
 }
@@ -204,9 +244,13 @@ export interface DashboardData {
   }>;
   budget: {
     total_budget: number; planned: number; actual: number;
-    by_category: Array<{ category_id: string | null; category_name: string; planned: number; actual: number; diff: number; usage_rate: number | null }>;
+    by_category: Array<{ category_id: string | null; category_name: string; planned: number; actual: number; adjustment: number; diff: number; usage_rate: number | null }>;
+    /** 已承诺：已下单/已到货/已安装的明细预算合计（钱退不掉了） */
+    committed: number;
+    /** 全项目增项合计 */
+    adjustment: number;
   };
-  risks: Array<{ kind: string; level: string; title: string; detail: string; phase_id?: string; category_id?: string }>;
-  todos: Array<{ kind: string; id: string; phase_id: string; phase_name: string; title: string; type?: string; procurement_status?: string }>;
+  todos: Array<{ kind: string; id: string; phase_id: string; phase_name: string; title: string; type?: string; procurement_status?: string; space?: string | null; fail_note?: string | null }>;
+  risks: Array<{ kind: string; level: string; title: string; detail: string; phase_id?: string; category_id?: string; material_id?: string }>;
   activities: Array<{ id: string; summary: string; created_at: string; actor_name: string }>;
 }

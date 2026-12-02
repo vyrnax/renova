@@ -13,6 +13,8 @@ const PhaseDetailPage = lazy(() => import('@/features/phases/PhaseDetailPage'));
 const ExpensesPage = lazy(() => import('@/features/expenses/ExpensesPage'));
 const BudgetPage = lazy(() => import('@/features/budget/BudgetPage'));
 const TodosPage = lazy(() => import('@/features/todos/TodosPage'));
+const RecordsPage = lazy(() => import('@/features/records/RecordsPage'));
+const DataPage = lazy(() => import('@/features/data/DataPage'));
 const MembersPage = lazy(() => import('@/features/members/MembersPage'));
 const SettingsPage = lazy(() => import('@/features/settings/SettingsPage'));
 const TemplatesPage = lazy(() => import('@/features/templates/TemplatesPage'));
@@ -47,6 +49,8 @@ export function Router() {
           <Route path="expenses" element={<ExpensesPage />} />
           <Route path="budget" element={<BudgetPage />} />
           <Route path="todos" element={<TodosPage />} />
+          <Route path="records" element={<RecordsPage />} />
+          <Route path="data" element={<DataPage />} />
           <Route path="members" element={<MembersPage />} />
           <Route path="settings" element={<SettingsPage />} />
         </Route>

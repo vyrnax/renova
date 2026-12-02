@@ -45,13 +45,25 @@ export const CHECKLIST_TYPE = {
   notice: '注意事项',
   risk: '风险提醒',
   acceptance: '验收项',
+  shopping_guide: '选购要点',
 } as const;
 
 export const CHECKLIST_STATUS = {
   pending: '未完成',
   done: '已完成',
   skipped: '已跳过',
+  failed: '不合格',
 } as const;
+
+/**
+ * 空间候选：装修现场沟通天然按房间说。
+ * 仅作输入建议，允许自由填写（自家可能有"阳台""玄关""书房"等）。
+ */
+export const SPACE_OPTIONS = [
+  '全屋', '客厅', '餐厅', '厨房', '玄关', '走廊',
+  '主卧', '次卧', '书房', '儿童房',
+  '主卫', '客卫', '卫生间', '阳台', '其他',
+] as const;
 
 export const FILE_TYPE = {
   design: '设计图',
@@ -105,6 +117,7 @@ export type ChecklistType = keyof typeof CHECKLIST_TYPE;
 export type FileType = keyof typeof FILE_TYPE;
 export type MemberRole = keyof typeof MEMBER_ROLE;
 export type ChecklistStatus = keyof typeof CHECKLIST_STATUS;
+export type ChecklistTypeKey = keyof typeof CHECKLIST_TYPE;
 export type PaymentMethod = keyof typeof PAYMENT_METHOD;
 
 /** 通用取值：dict[status] ?? status，兜底显示原始 code，避免界面空白 */

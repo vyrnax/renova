@@ -1,5 +1,5 @@
 import { useParams, useNavigate } from 'react-router-dom';
-import { ClipboardCheck, ShoppingCart, HelpCircle } from 'lucide-react';
+import { ClipboardCheck, ShoppingCart, HelpCircle, Wrench } from 'lucide-react';
 import { useDashboard, useUpsertChecklist } from '@/hooks/queries';
 import { useOutletContext } from 'react-router-dom';
 import { Card, CardHeader } from '@/components/ui/card';
@@ -20,6 +20,7 @@ export default function TodosPage() {
 
   if (isLoading || !data) return <Skeleton className="h-64" />;
 
+  const rework = data.todos.filter((t) => t.kind === 'rework');
   const acceptance = data.todos.filter((t) => t.kind === 'acceptance');
   const purchase = data.todos.filter((t) => t.kind === 'purchase');
   const pendingOwner = data.todos.filter((t) => t.kind === 'pending_owner');
@@ -33,6 +34,33 @@ export default function TodosPage() {
         <EmptyState title="全部完成，没有待办" hint="去仪表盘看看有没有新提醒吧" />
       ) : (
         <div className="space-y-4">
+          {rework.length > 0 && (
+            <Card className="border-red-200 bg-red-50/40">
+              <CardHeader title={<span className="flex items-center gap-1.5 text-red-700"><Wrench size={15} />待整改（{rework.length}）· 施工方改完再勾</span>} />
+              <ul className="divide-y divide-red-100/70">
+                {rework.map((t) => (
+                  <li key={t.id} className="flex items-start gap-3 py-2.5">
+                    <button className="mt-0.5 shrink-0 rounded-md border border-red-300 bg-white px-2 py-0.5 text-[11px] text-red-600 hover:bg-red-50 disabled:opacity-40"
+                      disabled={!canEdit}
+                      onClick={async () => {
+                        try { await upsert.mutateAsync({ id: t.id, project_id: pid, phase_id: t.phase_id, status: 'done' }); }
+                        catch (e) { alert(friendlyError(e)); }
+                      }}>
+                      完成
+                    </button>
+                    <button className="min-w-0 flex-1 text-left" onClick={() => go(t.phase_id, 'plan')}>
+                      <span className="block text-sm">
+                        <span className="mr-2 text-xs text-slate-400">{t.phase_name}</span>{t.title}
+                        {t.space && <span className="ml-1.5 rounded bg-white px-1 text-[10px] text-slate-500">{t.space}</span>}
+                      </span>
+                      {t.fail_note && <span className="mt-0.5 block text-xs text-red-600">{t.fail_note}</span>}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
+
           {acceptance.length > 0 && (
             <Card>
               <CardHeader title={<span className="flex items-center gap-1.5"><ClipboardCheck size={15} className="text-blue-600" />验收与前置（{acceptance.length}）</span>} />

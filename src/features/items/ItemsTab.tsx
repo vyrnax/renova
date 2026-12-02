@@ -116,13 +116,22 @@ function Row({ m, i, onClick, canEdit, onAdvance, nextHint, onExpense }: {
           <span className={cn('truncate text-sm font-medium', m.procurement_status === 'cancelled' && 'text-slate-400 line-through')}>{m.name}</span>
           <span className="shrink-0 text-[10px] text-slate-400">{label(PROCUREMENT_TYPE, m.procurement_type)}</span>
         </div>
-        <div className="mt-0.5 flex items-center gap-2 text-xs text-slate-400">
+        <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-400">
+          {m.space && <span className="shrink-0 rounded bg-slate-100 px-1 text-[10px] text-slate-500">{m.space}</span>}
           {m.brand_model && <span className="truncate">{m.brand_model}</span>}
           {m.quantity != null && <span className="shrink-0">{m.quantity}{m.unit ?? ''}</span>}
           <span className={cn('shrink-0', m.is_over_budget && 'font-medium text-red-500')}>
             {fmtMoneyExact(m.actual_amount)} / {fmtMoneyExact(m.budget_amount)}
           </span>
+          {m.is_order_overdue && (
+            <span className="shrink-0 rounded bg-red-50 px-1 text-[10px] font-medium text-red-600">
+              该下单了
+            </span>
+          )}
         </div>
+        {m.lead_time && !m.is_order_overdue && (
+          <div className="mt-0.5 text-[10px] text-slate-300">交期 {m.lead_time}{m.order_deadline ? ` · 最晚 ${m.order_deadline} 下单` : ''}</div>
+        )}
       </button>
       {canEdit && (
         <button className="shrink-0 rounded-full p-1.5 text-slate-300 hover:bg-slate-50 hover:text-primary-600" title="记一笔支出" onClick={onExpense}>

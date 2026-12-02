@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useNavigate, useParams } from 'react-router-dom';
 import {
   LayoutDashboard, Layers, ClipboardList, Wallet, PieChart, Settings, Users,
-  LogOut, ChevronsUpDown, Check,
+  LogOut, ChevronsUpDown, Check, Camera, Database,
 } from 'lucide-react';
 import { useAuth, signOut } from '@/hooks/useAuth';
 import { useProjects } from '@/hooks/queries';
@@ -10,13 +10,17 @@ import { useAppStore } from '@/hooks/useAppStore';
 import { cn } from '@/lib/utils';
 import type { ProjectRow } from '@/types';
 
+// 底部只放 4 个高频工作区：看进度 -> 记现场 -> 管钱。
+// 待办是仪表盘的衍生视图（首页已有完整卡片），故收进「更多」。
 const NAV = [
   { to: '', icon: LayoutDashboard, label: '首页' },
   { to: 'phases', icon: Layers, label: '阶段' },
-  { to: 'todos', icon: ClipboardList, label: '待办' },
+  { to: 'records', icon: Camera, label: '现场' },
   { to: 'expenses', icon: Wallet, label: '支出' },
+  { to: 'todos', icon: ClipboardList, label: '待办与验收' },
   { to: 'budget', icon: PieChart, label: '预算分析' },
   { to: 'members', icon: Users, label: '成员' },
+  { to: 'data', icon: Database, label: '备份导出' },
   { to: 'settings', icon: Settings, label: '设置' },
 ];
 
