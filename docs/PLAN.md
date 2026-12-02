@@ -795,3 +795,46 @@ phase_templates   (is_system), (owner_id)
 ---
 
 **文档结束。** 本计划书为决策完整版本，可直接交付实施；如需调整范围（例如先砍掉协作模块做单人版，或将图纸延到二期以压缩工期），请在实施前提出。
+
+---
+
+## 十一、吸收筑记（renovation-progress-tracker）的能力 · v1.1 增补
+
+对照另一个开源装修工具「筑记」后吸收的 8 项能力。取舍原则：**能派生的不加字段，能用状态表达的不另建表，避免两套并行体系**。
+
+| # | 能力 | 来源 | 我们的实现 | 为什么不照搬 |
+|---|---|---|---|---|
+| 1 | 空间维度 | 筑记 task/inspection 带 `space` | `materials` / `expenses` / `phase_checklist_items` / `site_logs` 加 `space text` | 做成文本 + 常用房间胶囊，不建空间表——每家户型叫法不同 |
+| 2 | 品类选购要点 | 筑记 `MaterialCategory.guidance` | `categories.guidance`，明细抽屉选完类别就地显示 | 筑记有「预算类别」+「材料品类」两套类别体系；我们只有一套 `categories`，要点挂在它上面 |
+| 3 | 交期 / 最晚下单日 | 筑记 `lead_time` | `lead_time text` + `order_deadline date`，视图派生 `is_order_overdue` → 仪表盘风险 | 交期是自由文本（"定制 45 天"），只有可判定的截止日才建 date 列 |
+| 4 | 增项单列 | 筑记 `BudgetItem.adjustment` | `expenses.is_adjustment`，`v_costs` 拆出 `adjustment`，仪表盘显示增项占已支出比 | 增项本质是一笔支出，不该是预算项上的数字 |
+| 5 | 已承诺口径 | 筑记 `committed` | **不加字段**，由 `procurement_status in (ordered,arrived,installed)` 的预算合计派生 | 存两份必然漂移；状态已经表达了这件事 |
+| 6 | 验收→整改闭环 | 筑记独立 `Issue` 表 | `checklist_status` 加 `failed` + `fail_note`，触发器 `stamp_fix_time` 在 failed→done 时写 `fixed_at` | 一条验收项就是一个实体，拆成两张表会出现"改了验收忘了问题单" |
+| 7 | 现场记录 | 筑记 `JournalEntry` | 新表 `site_logs` + 照片复用 `project_files.site_log_id`；阶段详情同级新增「现场」导航 | 复用既有上传/压缩/签名链路，不另造一套附件 |
+| 8 | 备份与导出 | 筑记 JSON 备份/CSV | 导出 JSON 全量 + 明细/支出 CSV；导入**新建项目**而非覆盖 | 导入沿用备份里的原始 id，新项目下不冲突，省掉整套 id 重映射 |
+
+### 资金口径（v1.1 定稿，四个数字各答一个问题）
+
+```text
+总预算   = projects.total_budget                    你打算花多少
+已承诺   = Σ 明细预算 where 状态 ∈ 已下单/到货/安装   钱已经退不掉了
+已支出   = Σ 全部支出流水                            钱实际掏出去了
+还可用   = 总预算 - max(已承诺, 已支出)               还能计划花多少
+增项     = Σ 支出流水 where is_adjustment             合同外多花了多少
+```
+
+「还可用」按 `max(承诺, 实付)` 扣：已下单未付款的钱不能当没发生，这是装修超支最常见的错觉。
+
+### 导航调整
+
+移动端底部 4 项按真实使用频率定为 **首页 / 阶段 / 现场 / 支出**；「待办与验收」收进「更多」——它是仪表盘的衍生视图，首页已有完整卡片。桌面侧栏展开全部 9 项。
+
+### 迁移文件
+
+`0008_absorb_schema`（结构）→ `0009_absorb_logic`（视图/RPC/触发器）→ `0010_category_guidance`（列）→ `0011_v_materials_guidance`（视图透出要点）。
+
+两条硬约束（踩过）：
+1. `ALTER TYPE ADD VALUE` 新增的枚举值**不能在同一事务内被使用**，所以依赖 `failed` 的视图/RPC 必须放 0009；
+2. 类别要点属**种子数据**，写在 0010 的 UPDATE 里会因迁移早于 seed 执行而全部落空。
+
+所有 `ADD VALUE` / `ADD COLUMN` 均已包成条件式，`bootstrap_all.sql` 与 `init_db_local.py` 可重复执行。
