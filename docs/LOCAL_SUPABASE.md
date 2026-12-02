@@ -17,17 +17,19 @@ python scripts/init_db_local.py            # 空库首次执行
 python scripts/init_db_local.py --reset    # 重置 public schema 后全量重建
 ```
 
-脚本按序执行 `supabase/migrations/0001~0007` + `seed.sql`，最后跑 10 项自检。
+脚本按序执行 `supabase/migrations/0001~0011` + `seed.sql`，最后跑 10 项自检。
 期望结果：
 
 ```text
-tables(public)=16  views=4  policies(public)=43  policies(storage)=4
-functions=26  triggers(public)=19
+tables(public)=17  views=4  policies(public)=47  policies(storage)=4
+functions=28  triggers(public)=23
 system_templates=7  template_items=41  system_categories=13  buckets=1
 ```
 
 > 云端托管版用 `supabase/bootstrap_all.sql`（Dashboard SQL Editor 整段粘贴）。
-> 注意：云端 `postgres` 角色是超户，本地不是，所以本地脚本优先用 `supabase_admin` 连接。
+> 注意：云端与本地的 `postgres` 都**不是**超级用户，但云端 `postgres` 可以在
+> `storage.objects` 上建策略、本地不行（对 schema public 无权限），
+> 所以本地脚本必须优先用 `supabase_admin` 连接。详见 docs/REMOTE_SUPABASE.md。
 
 ## 已踩过的坑（勿重犯）
 
@@ -38,9 +40,14 @@ system_templates=7  template_items=41  system_categories=13  buckets=1
    **解法**：owner 判定用列比较 `owner_id = auth.uid()`，角色判定用只查成员表的 `member_role()`。
    同理 `owner_id` 不可变更改由触发器 `protect_project_owner()` 强制。
 
-2. **本地 `postgres` 不是超级用户**
-   `storage.objects` 属主是 `supabase_storage_admin`，且 `postgres` 不在其成员里，
-   所以 `SET ROLE supabase_storage_admin` 会被拒。必须用 `supabase_admin` 连接执行 0006。
+2. **本地 `postgres` 不是超级用户，0006 必须用 `supabase_admin` 跑**
+   `storage.objects` 属主是 `supabase_storage_admin`，`postgres` 不在其成员里，
+   且对 `schema public` 无权限，而策略表达式要调用 `public.can_view/can_edit`，
+   所以本地用 `postgres` 跑 0006 会报 `permission denied for schema public`。
+   旧写法先 `SET ROLE supabase_storage_admin` 再建策略，并把整块包在
+   `exception when others then raise notice` 里 —— 一旦 SET ROLE 被拒，4 条策略
+   会被连带跳过且只发 notice，表现为"迁移成功但 storage_policies=0"，极难发现。
+   现已改为直接建策略（不再 SET ROLE），失败会真的报错中断。
 
 3. **`supabase_storage_admin` 默认没有 public 使用权**
    Storage 策略表达式要调用 `public.can_view/can_edit/bucket_project_id`，
@@ -51,7 +58,9 @@ system_templates=7  template_items=41  system_categories=13  buckets=1
 5. **`drop schema public cascade` 会连带删掉 storage 策略**（策略依赖 public 里的函数），
    所以重置后必须重跑 0006/0007 —— `init_db_local.py` 已自动处理。
 
-6. **PL/pgSQL 里不能直接写 `SET ROLE`**，要用 `execute 'set role xxx'`。
+6. **`do $$ ... exception when others then raise notice ... $$` 会静默吞掉失败**
+   迁移里凡是关键 DDL（建策略、建视图）都不要包在这种"失败只发 notice"的块里，
+   否则脚本全绿但对象缺失。要容错就显式判断并 `raise warning` + 事后自检。
 
 7. **总进度算法必须单一入口**：`calc_project_progress(project_id)`，
    `v_projects` 与 `get_dashboard` 都调它。曾在 RPC 里重复实现导致它无视 `weight_mode` 设置。
@@ -62,3 +71,9 @@ system_templates=7  template_items=41  system_categories=13  buckets=1
 - 真实数据：注册即用（本地 Auth 默认免邮箱验证）
 - 云端 Supabase 的 5432 在本机不可达（域名只有 AAAA 记录且本机无 IPv6），
   session pooler 需在 Dashboard 手动开启后才可用；这就是改用本地自托管栈的原因。
+
+8. **PG17 起 `storage.objects` 不允许直接 SQL 删除**
+   `storage.protect_delete` 触发器会报
+   `Direct deletion from storage tables is not allowed. Use the Storage API instead.`
+   清理对象必须走 `DELETE /storage/v1/object/<bucket>`（body 用 `{"prefixes": [...]}`），
+   或走 supabase-js 的 `storage.remove([path])`（前端 `useDeleteFile` 已是正确写法）。

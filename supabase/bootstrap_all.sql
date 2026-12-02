@@ -1,11 +1,16 @@
 -- =====================================================================
--- Renova 装修进度管理 · 一次性初始化脚本(0001~0011 + seed 合并版)
--- 用法: Supabase Dashboard -> SQL Editor -> 全选粘贴运行
--- 本地自托管栈: python scripts/init_db_local.py --reset
--- 注意: ‘failed’ 等枚举值由 0008 新增，若整段被包成单事务可能报 unsafe use of new value;
---       此时把 0008 与 0009 分两次执行即可(本地脚本已分事务，无此问题)
+-- Renova 装修进度管理 · 一次性初始化脚本（0001~0011 + seed 合并版）
+-- 本文件由 scripts/gen_bootstrap_all.py 自动生成，请勿手工编辑；
+-- 要改结构请改 supabase/migrations/*.sql 后重新生成。
+--
+-- 用法：Supabase Dashboard -> SQL Editor -> 全选粘贴运行
+-- 本地自托管栈：python scripts/init_db_local.py --reset
+-- 注意：'failed' 等枚举值由 0008_absorb_schema.sql 新增，若整段被包成单事务可能报
+--       unsafe use of new value；此时把该文件与其后继文件分两次执行即可
+--       （本地/远程脚本已按文件分事务提交，无此问题）
 -- =====================================================================
--- 第 0 步 · 安全重置（清掉上次报错残留）
+
+-- 第 0 步 · 安全重置（清掉上次报错残留；会删除全部业务数据）
 drop schema if exists public cascade;
 create schema public;
 grant usage on schema public to anon, authenticated, service_role, supabase_storage_admin;
@@ -1229,9 +1234,8 @@ end $$;
 -- Renova · 0006_storage.sql
 -- 私有桶 project-files + 基于对象路径首段（project_id）的 RLS
 -- 路径约定：{project_id}/{phase_id|general}/{uuid}.{ext}
--- 关键：storage.objects 属主是 supabase_storage_admin，SQL Editor 以
---       云端托管用 postgres(超户)、本地自托管栈用 supabase_admin(超户)运行才可 SET ROLE 成功;)r
---       失败仅发 notice 不中断（此时需以超户重跑本文件）
+-- 关键：策略直接建在 storage.objects 上（postgres 已被授权），不再 SET ROLE，
+--       避免非超户环境下整块被 exception 静默跳过。
 -- =====================================================================
 
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
@@ -1253,49 +1257,41 @@ $$;
 comment on function public.bucket_project_id(text) is '从 Storage 对象路径首段解析 project_id';
 grant execute on function public.bucket_project_id(text) to anon, authenticated, service_role;
 
--- RLS 在 Supabase 默认已对 storage.objects 启用，无需（也无权）再 ALTER
-do $$
-begin
-  begin
-    execute 'set role supabase_storage_admin';
-    execute 'alter table storage.objects enable row level security';
-    execute $p$ drop policy if exists "renova_files_select" on storage.objects $p$;
-    execute $p$
-      create policy "renova_files_select" on storage.objects for select
-        to authenticated
-        using ( bucket_id = 'project-files'
-                and public.can_view(public.bucket_project_id(name)) )
-    $p$;
-    execute $p$ drop policy if exists "renova_files_insert" on storage.objects $p$;
-    execute $p$
-      create policy "renova_files_insert" on storage.objects for insert
-        to authenticated
-        with check ( bucket_id = 'project-files'
-                and public.can_edit(public.bucket_project_id(name)) )
-    $p$;
-    execute $p$ drop policy if exists "renova_files_update" on storage.objects $p$;
-    execute $p$
-      create policy "renova_files_update" on storage.objects for update
-        to authenticated
-        using  ( bucket_id = 'project-files'
-                and public.can_edit(public.bucket_project_id(name)) )
-        with check ( bucket_id = 'project-files'
-                and public.can_edit(public.bucket_project_id(name)) )
-    $p$;
-    execute $p$ drop policy if exists "renova_files_delete" on storage.objects $p$;
-    execute $p$
-      create policy "renova_files_delete" on storage.objects for delete
-        to authenticated
-        using ( bucket_id = 'project-files'
-                and public.can_edit(public.bucket_project_id(name)) )
-    $p$;
-    execute 'reset role';
-  exception when others then
-    -- 子事务回滚会自动恢复角色;这里仅提示
-    execute 'reset role';
-    raise notice 'RENOVA-STORAGE-POLICY-SKIP: %', sqlerrm;
-  end;
-end $$;
+-- 为什么不再 SET ROLE supabase_storage_admin：
+--   旧写法把它包在 do $$ ... exception when others ... raise notice $$ 里，
+--   一旦 SET ROLE 被拒，异常会连带跳过下面 4 条策略且只发 notice（不报错），
+--   表现为 storage_policies=0 却"迁移成功"，极难发现。
+-- 执行本文件所需的身份（实测）：
+--   云端托管：postgres（非超户，但可在 storage.objects 上建策略）——可直接跑
+--   本地自托管：必须 supabase_admin；postgres 虽非超户且对 schema public 无权限，
+--              策略表达式引用 public.can_view/can_edit 会报
+--              permission denied for schema public（init_db_local.py 已优先 supabase_admin）
+-- storage.objects 的 RLS 在 Supabase 默认已启用，无需（也无权）再 ALTER。
+drop policy if exists "renova_files_select" on storage.objects;
+create policy "renova_files_select" on storage.objects for select
+  to authenticated
+  using ( bucket_id = 'project-files'
+          and public.can_view(public.bucket_project_id(name)) );
+
+drop policy if exists "renova_files_insert" on storage.objects;
+create policy "renova_files_insert" on storage.objects for insert
+  to authenticated
+  with check ( bucket_id = 'project-files'
+          and public.can_edit(public.bucket_project_id(name)) );
+
+drop policy if exists "renova_files_update" on storage.objects;
+create policy "renova_files_update" on storage.objects for update
+  to authenticated
+  using  ( bucket_id = 'project-files'
+          and public.can_edit(public.bucket_project_id(name)) )
+  with check ( bucket_id = 'project-files'
+          and public.can_edit(public.bucket_project_id(name)) );
+
+drop policy if exists "renova_files_delete" on storage.objects;
+create policy "renova_files_delete" on storage.objects for delete
+  to authenticated
+  using ( bucket_id = 'project-files'
+          and public.can_edit(public.bucket_project_id(name)) );
 
 -- =====================================================================
 -- Renova · 0007_post_fixes.sql
@@ -1939,26 +1935,19 @@ end; $$;
 
 -- =====================================================================
 -- Renova · 0010_category_guidance.sql
--- 品类选购要点：筑记的选材经验挂在"品类"上（瓷砖看批次色差、橱柜看封边计价），
--- 而不是挂在阶段上。用户选完类别，要点就地出现，这才是选东西时的思维顺序。
+-- 品类选购要点：筑记的经验挂在"品类"上（瓷砖看批次色差、橱柜看封边计价），
+-- 而不是挂在阶段上。用户选完类别，要点就地出现，符合挑东西时的思维顺序。
+-- 本文件只改结构；要点文案属种子数据，写在 seed.sql。
 -- =====================================================================
 
-alter table public.categories add column guidance text;
-comment on column public.categories.guidance is '选购要点：这个品类该比什么、注意什么';
+do $$ begin
+  if not exists (select 1 from information_schema.columns
+                 where table_schema='public' and table_name='categories' and column_name='guidance') then
+    alter table public.categories add column guidance text;
+  end if;
+end $$;
 
--- 补齐筑记里有价值的品类经验（幂等：仅在原值为空时写入）
-update public.categories set guidance = v.txt
-from (values
-  ('b0000000-0000-4000-8000-000000000001'::uuid, '关注规格、批次色差、吸水率、损耗率和补货周期；同批号一次买足，避免二次补货色差。'),
-  ('b0000000-0000-4000-8000-000000000002'::uuid, '主材先看环保等级与耐磨性，再问安装辅料是否另算、损耗怎么计。'),
-  ('b0000000-0000-4000-8000-000000000003'::uuid, '辅料最容易被动加价：防水、腻子、胶水认准型号和环保认证，用量按面积核。'),
-  ('b0000000-0000-4000-8000-000000000004'::uuid, '家具先量电梯和门洞尺寸，再问板材等级、五金品牌、送货安装是否另收费。'),
-  ('b0000000-0000-4000-8000-000000000005'::uuid, '家电先锁定尺寸、功率、散热和水电条件，再比价与售后；嵌入式必须在水电前定型号。'),
-  ('b0000000-0000-4000-8000-000000000006'::uuid, '软装等硬装完再买，先量实际尺寸；布艺看遮光和缩水，灯具看色温与显色指数。'),
-  ('b0000000-0000-4000-8000-000000000007'::uuid, '五金别省：合页、滑轨、地漏、角阀决定日常手感，看材质和品牌质保。'),
-  ('b0000000-0000-4000-8000-000000000008'::uuid, '智能设备先确认网络方案（有线回程还是纯无线）和零火/单火，再定品牌生态。')
-) as v(id, txt)
-where public.categories.id = v.id and public.categories.guidance is null;
+comment on column public.categories.guidance is '选购要点：这个品类该比什么、注意什么';
 
 -- =====================================================================
 -- Renova · 0011_v_materials_guidance.sql
@@ -1991,24 +1980,27 @@ join public.phases ph on ph.id = m.phase_id;
 
 -- =====================================================================
 -- Renova · seed.sql（系统模板 + 系统类别，幂等可重复执行）
+-- =====================================================================
+-- =====================================================================
+-- Renova · seed.sql（系统模板 + 系统类别，幂等可重复执行）
 -- 模板 UUID 固定，on conflict 跳过;本地/云端均可执行
 -- =====================================================================
 
 -- ---------- 系统类别（project_id = null） ----------
-insert into public.categories (id, project_id, name, kind, sort_order) values
-  ('b0000000-0000-4000-8000-000000000001', null, '建材',     'material', 10),
-  ('b0000000-0000-4000-8000-000000000002', null, '主材',     'material', 20),
-  ('b0000000-0000-4000-8000-000000000003', null, '辅料',     'material', 30),
-  ('b0000000-0000-4000-8000-000000000004', null, '家具',     'material', 40),
-  ('b0000000-0000-4000-8000-000000000005', null, '家电',     'material', 50),
-  ('b0000000-0000-4000-8000-000000000006', null, '软装',     'material', 60),
-  ('b0000000-0000-4000-8000-000000000007', null, '五金',     'material', 70),
-  ('b0000000-0000-4000-8000-000000000008', null, '智能设备', 'material', 80),
-  ('b0000000-0000-4000-8000-000000000010', null, '人工费',   'expense',  90),
-  ('b0000000-0000-4000-8000-000000000011', null, '设计费',   'expense', 100),
-  ('b0000000-0000-4000-8000-000000000012', null, '拆改清运', 'expense', 110),
-  ('b0000000-0000-4000-8000-000000000013', null, '管理费',   'expense', 120),
-  ('b0000000-0000-4000-8000-000000000014', null, '其他',     'both',    130)
+insert into public.categories (id, project_id, name, kind, sort_order, guidance) values
+  ('b0000000-0000-4000-8000-000000000001', null, '建材',     'material',  10, '关注规格、批次色差、吸水率、损耗率和补货周期；同批号一次买足，避免二次补货色差。'),
+  ('b0000000-0000-4000-8000-000000000002', null, '主材',     'material',  20, '主材先看环保等级与耐磨性，再问安装辅料是否另算、损耗怎么计。'),
+  ('b0000000-0000-4000-8000-000000000003', null, '辅料',     'material',  30, '辅料最容易被动加价：防水、腻子、胶水认准型号和环保认证，用量按面积核。'),
+  ('b0000000-0000-4000-8000-000000000004', null, '家具',     'material',  40, '家具先量电梯和门洞尺寸，再问板材等级、五金品牌、送货安装是否另收费。'),
+  ('b0000000-0000-4000-8000-000000000005', null, '家电',     'material',  50, '家电先锁定尺寸、功率、散热和水电条件，再比价与售后；嵌入式必须在水电前定型号。'),
+  ('b0000000-0000-4000-8000-000000000006', null, '软装',     'material',  60, '软装等硬装完再买，先量实际尺寸；布艺看遮光和缩水，灯具看色温与显色指数。'),
+  ('b0000000-0000-4000-8000-000000000007', null, '五金',     'material',  70, '五金别省：合页、滑轨、地漏、角阀决定日常手感，看材质和品牌质保。'),
+  ('b0000000-0000-4000-8000-000000000008', null, '智能设备', 'material',  80, '智能设备先确认网络方案（有线回程还是纯无线）和零火/单火，再定品牌生态。'),
+  ('b0000000-0000-4000-8000-000000000010', null, '人工费',   'expense',   90, '人工按阶段结算并留 3%-5% 尾款到验收后付；增项必须事前书面确认单价。'),
+  ('b0000000-0000-4000-8000-000000000011', null, '设计费',   'expense',  100, '问清含几张施工图、几次现场交底、改图是否另收费。'),
+  ('b0000000-0000-4000-8000-000000000012', null, '拆改清运', 'expense',  110, '按车计价要先确认是否含上楼、装袋和小区管理费。'),
+  ('b0000000-0000-4000-8000-000000000013', null, '管理费',   'expense',  120, '半包/全包的管理费、杂费比例写进合同，避免后期加项。'),
+  ('b0000000-0000-4000-8000-000000000014', null, '其他',     'both',     130, null)
 on conflict (id) do nothing;
 
 -- ---------- 系统阶段模板 ----------
@@ -2076,11 +2068,12 @@ on conflict do nothing;
 
 -- 模板的工作范围说明存于 description 字段;阶段级 scope 在创建项目实例后可编辑
 
-
 -- =====================================================================
 -- 初始化自检
 -- 期望 public_policies=47  storage_policies=4  system_templates=7
 --       system_categories=13  category_guidance=8  site_logs_table=1
+-- 若 storage_policies=0，说明当前身份无权在 storage.objects 上建策略：
+--   云端用 postgres 即可；本地自托管栈必须用 supabase_admin（详见 0006 注释）。
 -- =====================================================================
 select
   (select count(*) from pg_policies where schemaname='public') as public_policies,

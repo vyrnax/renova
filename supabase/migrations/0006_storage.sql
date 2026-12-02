@@ -2,9 +2,8 @@
 -- Renova · 0006_storage.sql
 -- 私有桶 project-files + 基于对象路径首段（project_id）的 RLS
 -- 路径约定：{project_id}/{phase_id|general}/{uuid}.{ext}
--- 关键：storage.objects 属主是 supabase_storage_admin，SQL Editor 以
---       云端托管用 postgres(超户)、本地自托管栈用 supabase_admin(超户)运行才可 SET ROLE 成功;)r
---       失败仅发 notice 不中断（此时需以超户重跑本文件）
+-- 关键：策略直接建在 storage.objects 上（postgres 已被授权），不再 SET ROLE，
+--       避免非超户环境下整块被 exception 静默跳过。
 -- =====================================================================
 
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
@@ -26,46 +25,38 @@ $$;
 comment on function public.bucket_project_id(text) is '从 Storage 对象路径首段解析 project_id';
 grant execute on function public.bucket_project_id(text) to anon, authenticated, service_role;
 
--- RLS 在 Supabase 默认已对 storage.objects 启用，无需（也无权）再 ALTER
-do $$
-begin
-  begin
-    execute 'set role supabase_storage_admin';
-    execute 'alter table storage.objects enable row level security';
-    execute $p$ drop policy if exists "renova_files_select" on storage.objects $p$;
-    execute $p$
-      create policy "renova_files_select" on storage.objects for select
-        to authenticated
-        using ( bucket_id = 'project-files'
-                and public.can_view(public.bucket_project_id(name)) )
-    $p$;
-    execute $p$ drop policy if exists "renova_files_insert" on storage.objects $p$;
-    execute $p$
-      create policy "renova_files_insert" on storage.objects for insert
-        to authenticated
-        with check ( bucket_id = 'project-files'
-                and public.can_edit(public.bucket_project_id(name)) )
-    $p$;
-    execute $p$ drop policy if exists "renova_files_update" on storage.objects $p$;
-    execute $p$
-      create policy "renova_files_update" on storage.objects for update
-        to authenticated
-        using  ( bucket_id = 'project-files'
-                and public.can_edit(public.bucket_project_id(name)) )
-        with check ( bucket_id = 'project-files'
-                and public.can_edit(public.bucket_project_id(name)) )
-    $p$;
-    execute $p$ drop policy if exists "renova_files_delete" on storage.objects $p$;
-    execute $p$
-      create policy "renova_files_delete" on storage.objects for delete
-        to authenticated
-        using ( bucket_id = 'project-files'
-                and public.can_edit(public.bucket_project_id(name)) )
-    $p$;
-    execute 'reset role';
-  exception when others then
-    -- 子事务回滚会自动恢复角色;这里仅提示
-    execute 'reset role';
-    raise notice 'RENOVA-STORAGE-POLICY-SKIP: %', sqlerrm;
-  end;
-end $$;
+-- 为什么不再 SET ROLE supabase_storage_admin：
+--   旧写法把它包在 do $$ ... exception when others ... raise notice $$ 里，
+--   一旦 SET ROLE 被拒，异常会连带跳过下面 4 条策略且只发 notice（不报错），
+--   表现为 storage_policies=0 却"迁移成功"，极难发现。
+-- 执行本文件所需的身份（实测）：
+--   云端托管：postgres（非超户，但可在 storage.objects 上建策略）——可直接跑
+--   本地自托管：必须 supabase_admin；postgres 虽非超户且对 schema public 无权限，
+--              策略表达式引用 public.can_view/can_edit 会报
+--              permission denied for schema public（init_db_local.py 已优先 supabase_admin）
+-- storage.objects 的 RLS 在 Supabase 默认已启用，无需（也无权）再 ALTER。
+drop policy if exists "renova_files_select" on storage.objects;
+create policy "renova_files_select" on storage.objects for select
+  to authenticated
+  using ( bucket_id = 'project-files'
+          and public.can_view(public.bucket_project_id(name)) );
+
+drop policy if exists "renova_files_insert" on storage.objects;
+create policy "renova_files_insert" on storage.objects for insert
+  to authenticated
+  with check ( bucket_id = 'project-files'
+          and public.can_edit(public.bucket_project_id(name)) );
+
+drop policy if exists "renova_files_update" on storage.objects;
+create policy "renova_files_update" on storage.objects for update
+  to authenticated
+  using  ( bucket_id = 'project-files'
+          and public.can_edit(public.bucket_project_id(name)) )
+  with check ( bucket_id = 'project-files'
+          and public.can_edit(public.bucket_project_id(name)) );
+
+drop policy if exists "renova_files_delete" on storage.objects;
+create policy "renova_files_delete" on storage.objects for delete
+  to authenticated
+  using ( bucket_id = 'project-files'
+          and public.can_edit(public.bucket_project_id(name)) );

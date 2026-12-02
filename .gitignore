@@ -11,3 +11,6 @@ dist
 supabase/.branches
 supabase/.temp
 supabase/.env
+# Python 临时产物（scripts/*.py 运行时会生成）
+__pycache__/
+*.pyc

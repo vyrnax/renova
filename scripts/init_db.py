@@ -12,8 +12,14 @@ import pathlib
 import psycopg
 
 REF = "nmwczpdyesrkzsgnarhp"
-HOST = "aws-0-ap-southeast-1.pooler.supabase.com"
-PORT = 6543
+# 会话池（Session Pooling）主机：region 与序号都必须以
+#   GET https://api.supabase.com/v1/projects/<ref>/config/database/pooler
+# 返回的 db_host 为准，不能照抄文档里的 aws-0-ap-southeast-1（本项目实际是
+# aws-1-ap-northeast-1，抄错会报 tenant/user not found）。
+HOST = "aws-1-ap-northeast-1.pooler.supabase.com"
+# 5432 = 会话模式，支持 DDL/事务/SET，跑迁移必须用它；
+# 6543 = 事务模式，不支持会话态，只适合应用侧高并发短查询。
+PORT = 5432
 DB = "postgres"
 USER = f"postgres.{REF}"
 
@@ -36,8 +42,11 @@ def main() -> int:
                 print("== 重置 public schema ==")
                 cur.execute("drop schema public cascade;")
                 cur.execute("create schema public;")
-                cur.execute("grant usage on schema public to anon, authenticated, service_role;")
+                cur.execute("grant usage on schema public to anon, authenticated, service_role, supabase_storage_admin;")
                 cur.execute("grant all on all tables in schema public to postgres, anon, authenticated, service_role;")
+                cur.execute("alter default privileges in schema public grant all on tables to postgres, anon, authenticated, service_role;")
+                cur.execute("alter default privileges in schema public grant all on functions to postgres, anon, authenticated, service_role;")
+                cur.execute("alter default privileges in schema public grant all on sequences to postgres, anon, authenticated, service_role;")
                 conn.commit()
 
             # 已初始化检查：存在 projects 表则拒绝（防止重复执行报错半途而废）
