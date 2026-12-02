@@ -74,12 +74,12 @@ export default function BudgetPage() {
 
         {/* 按阶段视图入口 */}
         <Card>
-          <CardHeader title="阶段投入" extra={<button className="text-xs text-primary-600" onClick={() => nav('expenses')}>全部流水</button>} />
+          <CardHeader title="阶段投入" extra={<button className="text-xs text-primary-600" onClick={() => nav(`/p/${pid}/expenses`)}>全部流水</button>} />
           <div className="space-y-2">
             {data.phases.map((p) => (
               <div key={p.id}>
                 <div className="mb-0.5 flex justify-between text-xs text-slate-500">
-                  <button className="hover:text-primary-600" onClick={() => nav(`phases/${p.id}?tab=items`)}>{p.name}</button>
+                  <button className="hover:text-primary-600" onClick={() => nav(`/p/${pid}/phases/${p.id}?tab=items`)}>{p.name}</button>
                   <span>{p.progress}%</span>
                 </div>
                 <ProgressBar value={p.progress} tone={p.is_delayed ? 'bg-red-400' : 'bg-blue-400'} />

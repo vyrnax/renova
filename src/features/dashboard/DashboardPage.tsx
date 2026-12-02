@@ -49,7 +49,7 @@ export default function DashboardPage() {
             </p>
             <p className="mt-1.5 truncate text-2xl font-bold tracking-tight">
               {current
-                ? <Link className="hover:text-primary-600" to={`phases/${current.id}`}>{current.name}</Link>
+                ? <Link className="hover:text-primary-600" to={`/p/${pid}/phases/${current.id}`}>{current.name}</Link>
                 : '全部阶段已完成'}
             </p>
             {current && (
@@ -84,10 +84,10 @@ export default function DashboardPage() {
 
       {/* ---- 左：阶段进度主线 ---- */}
       <Card className="min-w-0 p-5 lg:col-span-7">
-        <CardHeader title={<span className="flex items-center gap-1.5">阶段进度{delayed > 0 && <span className="rounded bg-red-50 px-1.5 py-0.5 text-[11px] font-normal text-red-600">{delayed} 个延期</span>}</span>} extra={<Link className="flex items-center gap-0.5 text-xs text-stone-400 hover:text-stone-800" to="phases">全部<ArrowUpRight size={12} /></Link>} />
+        <CardHeader title={<span className="flex items-center gap-1.5">阶段进度{delayed > 0 && <span className="rounded bg-red-50 px-1.5 py-0.5 text-[11px] font-normal text-red-600">{delayed} 个延期</span>}</span>} extra={<Link className="flex items-center gap-0.5 text-xs text-stone-400 hover:text-stone-800" to={`/p/${pid}/phases`}>全部<ArrowUpRight size={12} /></Link>} />
         <div className="space-y-3.5">
           {data.phases.map((p) => (
-            <button key={p.id} className="group block w-full text-left" onClick={() => nav(`phases/${p.id}`)}>
+            <button key={p.id} className="group block w-full text-left" onClick={() => nav(`/p/${pid}/phases/${p.id}`)}>
               <div className="mb-1.5 flex items-baseline justify-between gap-2">
                 <span className="flex min-w-0 items-baseline gap-2">
                   <span className="truncate text-[13px] font-medium text-stone-800 group-hover:text-primary-700">{p.name}</span>
@@ -105,7 +105,7 @@ export default function DashboardPage() {
 
       {/* ---- 右：预算构成 ---- */}
       <Card className="min-w-0 p-5 lg:col-span-5">
-        <CardHeader title="预算构成" extra={<Link className="flex items-center gap-0.5 text-xs text-stone-400 hover:text-stone-800" to="budget">分析<ArrowUpRight size={12} /></Link>} />
+        <CardHeader title="预算构成" extra={<Link className="flex items-center gap-0.5 text-xs text-stone-400 hover:text-stone-800" to={`/p/${pid}/budget`}>分析<ArrowUpRight size={12} /></Link>} />
         {/* 总量条 */}
         <div className="mb-5">
           <div className="flex h-7 w-full items-center overflow-hidden rounded-lg bg-stone-100">
@@ -150,7 +150,7 @@ export default function DashboardPage() {
           <ul className="space-y-2.5">
             {data.risks.slice(0, 6).map((r, i) => (
               <li key={i}>
-                <button className="flex w-full items-start gap-2 text-left" onClick={() => r.phase_id && nav(`phases/${r.phase_id}`)}>
+                <button className="flex w-full items-start gap-2 text-left" onClick={() => r.phase_id && nav(`/p/${pid}/phases/${r.phase_id}`)}>
                   <span className="mt-1 shrink-0">
                     {r.level === 'high' ? <CircleAlert size={13} className="text-red-500" /> : r.level === 'warn' ? <AlertTriangle size={13} className="text-primary-600" /> : <PauseCircle size={13} className="text-stone-400" />}
                   </span>
@@ -167,14 +167,14 @@ export default function DashboardPage() {
 
       {/* ---- 待办 ---- */}
       <Card className="min-w-0 p-5 lg:col-span-7">
-        <CardHeader title={<span className="flex items-center gap-1.5">待办提醒{reworks > 0 && <span className="rounded bg-red-50 px-1.5 py-0.5 text-[11px] font-normal text-red-600">{reworks} 项待整改</span>}</span>} extra={<Link className="flex items-center gap-0.5 text-xs text-stone-400 hover:text-stone-800" to="todos">全部<ArrowUpRight size={12} /></Link>} />
+        <CardHeader title={<span className="flex items-center gap-1.5">待办提醒{reworks > 0 && <span className="rounded bg-red-50 px-1.5 py-0.5 text-[11px] font-normal text-red-600">{reworks} 项待整改</span>}</span>} extra={<Link className="flex items-center gap-0.5 text-xs text-stone-400 hover:text-stone-800" to={`/p/${pid}/todos`}>全部<ArrowUpRight size={12} /></Link>} />
         {data.todos.length === 0 ? (
           <p className="py-3 text-center text-xs text-stone-400">没有待办，可以歇会儿</p>
         ) : (
           <ul className="-my-1 divide-y divide-stone-100">
             {data.todos.slice(0, 6).map((t) => (
               <li key={t.kind + t.id}>
-                <button className="group flex w-full items-center gap-3 py-2.5 text-left" onClick={() => nav(`phases/${t.phase_id}?tab=${t.kind === 'purchase' || t.kind === 'pending_owner' ? 'items' : 'plan'}`)}>
+                <button className="group flex w-full items-center gap-3 py-2.5 text-left" onClick={() => nav(`/p/${pid}/phases/${t.phase_id}?tab=${t.kind === 'purchase' || t.kind === 'pending_owner' ? 'items' : 'plan'}`)}>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[13px] text-stone-700 group-hover:text-stone-900">{t.title}</span>
                     <span className="text-xs text-stone-400">{t.phase_name}</span>

@@ -53,11 +53,11 @@ export default function PhasesPage() {
 
       {isLoading ? <div className="space-y-3">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-24" />)}</div>
         : !phases?.length ? (
-        <EmptyState title="还没有阶段" hint="去「项目设置」套用模板，或点右上角 + 手动添加" action={<Button variant="outline" onClick={() => nav(`settings`)}>项目设置</Button>} />
+        <EmptyState title="还没有阶段" hint="去「项目设置」套用模板，或点右上角 + 手动添加" action={<Button variant="outline" onClick={() => nav(`/p/${pid}/settings`)}>项目设置</Button>} />
       ) : (
         <div className="space-y-3">
           {phases.map((p) => (
-            <Card key={p.id} className="cursor-pointer transition-shadow hover:shadow-md" onClick={() => nav(`phases/${p.id}`)}>
+            <Card key={p.id} className="cursor-pointer transition-shadow hover:shadow-md" onClick={() => nav(`/p/${pid}/phases/${p.id}`)}>
               <div className="mb-2 flex items-center justify-between gap-2">
                 <div className="flex min-w-0 items-center gap-2">
                   <GripVertical size={14} className="shrink-0 text-slate-200" />

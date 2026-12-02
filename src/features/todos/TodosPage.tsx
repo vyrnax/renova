@@ -25,7 +25,7 @@ export default function TodosPage() {
   const purchase = data.todos.filter((t) => t.kind === 'purchase');
   const pendingOwner = data.todos.filter((t) => t.kind === 'pending_owner');
 
-  const go = (phaseId: string, tab: string) => nav(`phases/${phaseId}?tab=${tab}`);
+  const go = (phaseId: string, tab: string) => nav(`/p/${pid}/phases/${phaseId}?tab=${tab}`);
 
   return (
     <div>

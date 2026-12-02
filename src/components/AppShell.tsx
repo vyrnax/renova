@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { NavLink, Outlet, useNavigate, useParams } from 'react-router-dom';
 import {
   LayoutDashboard, Layers, ClipboardList, Wallet, PieChart, Settings, Users,
@@ -20,7 +20,7 @@ const NAV = [
   { to: 'todos', icon: ClipboardList, label: '待办与验收' },
   { to: 'budget', icon: PieChart, label: '预算分析' },
   { to: 'members', icon: Users, label: '成员' },
-  { to: 'data', icon: Database, label: '备份导出' },
+  { to: 'data', icon: Database, label: '导入导出' },
   { to: 'settings', icon: Settings, label: '设置' },
 ];
 
@@ -32,22 +32,23 @@ export function AppShell() {
   const { pid = '' } = useParams();
   const nav = useNavigate();
   const { user } = useAuth();
-  const { data: projects } = useProjects();
+  const { data: projects, isLoading } = useProjects();
   const setCurrent = useAppStore((s) => s.setCurrentProject);
   const [moreOpen, setMoreOpen] = useState(false);
   const project = projects?.find((p) => p.id === pid);
 
   useEffect(() => {
-    if (!projects || projects.length === 0) return;
-    if (!project) nav('/projects', { replace: true });
-  }, [projects, project, nav]);
+    if (isLoading) return;
+    if (!projects?.length || !project) nav('/projects', { replace: true });
+  }, [isLoading, projects, project, nav]);
 
-  if (!project) return null;
+  // 数据未就绪时渲染同构骨架，侧栏保持可见 —— 修复首次切换闪烁（问题1）
+  if (!project) return <ShellSkeleton />;
   const base = `/p/${pid}`;
   const roleText = project.my_role === 'admin' ? '管理员' : project.my_role === 'editor' ? '编辑' : '只读';
 
   return (
-    <div className="mx-auto flex min-h-dvh w-full max-w-[1400px]">
+    <div className="flex min-h-dvh w-full">
       {/* 桌面侧栏：墨色，醒目 */}
       <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col bg-stone-900 p-4 md:flex">
         <ProjectSwitcher projects={projects ?? []} current={project} onPick={(id) => { setCurrent(id); nav(`/p/${id}`); }} onAll={() => nav('/projects')} />
@@ -86,8 +87,10 @@ export function AppShell() {
             <ChevronsUpDown size={13} className="text-stone-400" />
           </button>
         </div>
-        <div className="px-4 pt-2 md:px-8 md:pt-8">
-          <Outlet context={{ project } satisfies { project: ProjectRow }} />
+        <div className="mx-auto w-full max-w-[1120px] px-4 pt-2 md:px-8 md:pt-8">
+          <Suspense fallback={<ContentSkeleton />}>
+            <Outlet context={{ project } satisfies { project: ProjectRow }} />
+          </Suspense>
         </div>
       </main>
 
@@ -173,6 +176,43 @@ function ProjectSwitcher({ projects, current, onPick, onAll }: {
           </div>
         </>
       )}
+    </div>
+  );
+}
+/** 内容区骨架：切页时侧栏不动，只有正文换占位 */
+function ContentSkeleton() {
+  return (
+    <div className="space-y-4">
+      <div className="h-40 animate-pulse rounded-xl bg-stone-200/60" />
+      <div className="grid gap-4 lg:grid-cols-12">
+        <div className="h-64 animate-pulse rounded-xl bg-stone-200/60 lg:col-span-7" />
+        <div className="h-64 animate-pulse rounded-xl bg-stone-200/60 lg:col-span-5" />
+      </div>
+    </div>
+  );
+}
+
+/** 外壳骨架：与真实布局同构，避免数据到达前侧栏消失 */
+function ShellSkeleton() {
+  return (
+    <div className="flex min-h-dvh w-full">
+      <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col gap-3 bg-stone-900 p-4 md:flex">
+        <div className="h-12 rounded-xl bg-white/5" />
+        <div className="mt-4 space-y-2">
+          {Array.from({ length: 7 }).map((_, i) => (
+            <div key={i} className="h-9 rounded-lg bg-white/[0.04]" />
+          ))}
+        </div>
+      </aside>
+      <main className="min-w-0 flex-1 pb-24 md:pb-8">
+        <div className="mx-auto w-full max-w-[1120px] px-4 pt-8 md:px-8">
+          <div className="h-40 animate-pulse rounded-xl bg-stone-200/60" />
+          <div className="mt-4 grid gap-4 lg:grid-cols-12">
+            <div className="h-64 animate-pulse rounded-xl bg-stone-200/60 lg:col-span-7" />
+            <div className="h-64 animate-pulse rounded-xl bg-stone-200/60 lg:col-span-5" />
+          </div>
+        </div>
+      </main>
     </div>
   );
 }

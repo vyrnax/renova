@@ -4,8 +4,21 @@
  */
 import type { DashboardData, ProjectRow, PhaseRow, MaterialRow, Expense, ChecklistItem, ProjectMember, ProjectFile, Category, PhaseTemplate, SiteLog } from '@/types';
 
+let mockCache: boolean | null = null;
+
+/**
+ * 开发预览开关。URL 带一次 ?mock=1 即写入 sessionStorage，
+ * 之后 SPA 内部导航不再依赖 query —— 否则点击切页会丢失 mock，
+ * 数据层降级到真实库、判定未登录而跳登录页（表现为"侧栏突然消失")。
+ */
 export function isMock(): boolean {
-  return import.meta.env.DEV && new URLSearchParams(window.location.search).has('mock');
+  if (!import.meta.env.DEV) return false;
+  if (mockCache !== null) return mockCache;
+  if (new URLSearchParams(window.location.search).has('mock')) {
+    sessionStorage.setItem('renova-mock', '1');
+  }
+  mockCache = sessionStorage.getItem('renova-mock') === '1';
+  return mockCache;
 }
 
 export const MOCK_PID = '00000000-0000-0000-0000-000000000001';

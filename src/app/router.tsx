@@ -19,9 +19,9 @@ const MembersPage = lazy(() => import('@/features/members/MembersPage'));
 const SettingsPage = lazy(() => import('@/features/settings/SettingsPage'));
 const TemplatesPage = lazy(() => import('@/features/templates/TemplatesPage'));
 
-/** 路由级加载占位 */
+/** 顶层页面（无外壳）的加载占位 */
 function Loading() {
-  return <div className="flex min-h-dvh items-center justify-center text-sm text-slate-400">加载中…</div>;
+  return <div className="flex min-h-dvh items-center justify-center text-sm text-stone-400">加载中…</div>;
 }
 
 /** 登录守卫：未登录跳登录页并记住来源 */
@@ -42,6 +42,7 @@ export function Router() {
         <Route path="/register" element={<RegisterPage />} />
         <Route path="/forgot" element={<ForgotPage />} />
         <Route path="/projects" element={<RequireAuth><ProjectsPage /></RequireAuth>} />
+        {/* 项目内页面：外壳常驻，懒加载只替换内容区（修侧栏闪烁/消失） */}
         <Route path="/p/:pid" element={<RequireAuth><AppShell /></RequireAuth>}>
           <Route index element={<DashboardPage />} />
           <Route path="phases" element={<PhasesPage />} />
