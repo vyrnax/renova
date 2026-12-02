@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
-import { useOutletContext } from 'react-router-dom';
-import { Plus, Wallet } from 'lucide-react';
+import { Link, useOutletContext } from 'react-router-dom';
+import { FileSpreadsheet, Plus, Wallet } from 'lucide-react';
 import { useMaterials, useUpsertMaterial } from '@/hooks/queries';
 import { useAppStore } from '@/hooks/useAppStore';
 import { MaterialSheet } from './MaterialSheet';
@@ -70,7 +70,14 @@ export default function ItemsTab({ pid, phId }: { pid: string; phId: string }) {
           { value: 'self', label: '自购', badge: counts.self },
           { value: 'pending', label: '待定', badge: counts.pending },
         ]} />
-      } extra={canEdit && <Button size="icon" onClick={() => setEditing('new')}><Plus size={18} /></Button>} />
+      } extra={(
+        <div className="flex items-center gap-1.5">
+          <Link to={`/p/${pid}/data`} title="Excel 批量录入" className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-stone-400 transition-colors hover:bg-stone-100 hover:text-stone-700">
+            <FileSpreadsheet size={17} />
+          </Link>
+          {canEdit && <Button size="icon" onClick={() => setEditing('new')}><Plus size={18} /></Button>}
+        </div>
+      )} />
 
       {isLoading ? <div className="space-y-2">{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-16" />)}</div>
       : shown.length === 0 ? (

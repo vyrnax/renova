@@ -6,6 +6,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { downloadCsv } from '@/lib/csv';
 import { friendlyError } from '@/lib/utils';
 import { Card, CardHeader } from '@/components/ui/card';
+import { MaterialsExcelPanel } from './MaterialsExcel';
 import { Button } from '@/components/ui/button';
 import type { ProjectRow } from '@/types';
 
@@ -75,8 +76,10 @@ export default function DataPage() {
       const a = document.createElement('a');
       a.href = url;
       a.download = `renova-${name}-${b.exportedAt.slice(0, 10)}.json`;
+      document.body.appendChild(a);
       a.click();
-      URL.revokeObjectURL(url);
+      // 锚点与 blob 都要存活到下载真正接管，否则会触发"下载已取消"
+      setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 30_000);
       const n = Object.values(b.data).reduce((s, arr) => s + arr.length, 0);
       setMsg(`已导出 ${n} 条记录。照片文件本体不在备份内，只保留文件名与元信息。`);
     } catch (e) { setMsg(friendlyError(e)); }
@@ -168,6 +171,8 @@ export default function DataPage() {
 
   return (
     <div className="space-y-4">
+      <MaterialsExcelPanel pid={pid} project={project} />
+
       <Card>
         <CardHeader title="导出备份" />
         <p className="mb-3 text-xs leading-5 text-stone-500">

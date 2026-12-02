@@ -15,6 +15,9 @@ export function downloadCsv(filename: string, headers: string[], rows: unknown[]
   const a = document.createElement('a');
   a.href = url;
   a.download = filename;
+  a.rel = 'noopener';
+  document.body.appendChild(a);
   a.click();
-  URL.revokeObjectURL(url);
+  // 锚点与 blob 都要存活到下载真正接管，否则会触发"下载已取消"
+  setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 30_000);
 }
