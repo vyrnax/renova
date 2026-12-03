@@ -39,7 +39,7 @@ export default function LoginPage() {
         <Field label="邮箱"><Input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" autoComplete="email" /></Field>
         <Field label="密码"><Input type="password" required value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" /></Field>
         {err && <p className="text-sm text-red-500">{err}</p>}
-        <Button className="w-full" size="lg" disabled={busy}>{busy ? '登录中…' : '登录'}</Button>
+        <Button type="submit" className="w-full" size="lg" disabled={busy}>{busy ? '登录中…' : '登录'}</Button>
       </form>
       <div className="mt-6 flex justify-between text-sm text-slate-500">
         <Link className="hover:text-primary-600" to="/register">注册新账号</Link>

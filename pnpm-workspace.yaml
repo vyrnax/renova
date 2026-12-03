@@ -1,2 +1,4 @@
-onlyBuiltDependencies:
-  - esbuild
+# pnpm 11 起构建脚本开关是 allowBuilds（映射表）；onlyBuiltDependencies 已不生效，
+# 只写它会导致 esbuild postinstall 被忽略并以 ERR_PNPM_IGNORED_BUILDS 退出 1
+allowBuilds:
+  esbuild: true

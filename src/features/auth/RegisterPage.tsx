@@ -55,7 +55,7 @@ export default function RegisterPage() {
         <Field label="邮箱"><Input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" /></Field>
         <Field label="密码（至少 8 位）"><Input type="password" required value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" /></Field>
         {err && <p className="text-sm text-red-500">{err}</p>}
-        <Button className="w-full" size="lg" disabled={busy}>{busy ? '提交中…' : '注册'}</Button>
+        <Button type="submit" className="w-full" size="lg" disabled={busy}>{busy ? '提交中…' : '注册'}</Button>
       </form>
       <p className="mt-6 text-center text-sm text-slate-500">
         已有账号？<Link className="text-primary-600" to="/login">去登录</Link>

@@ -91,7 +91,7 @@ export default function ProjectsPage() {
           </div>
           <p className="text-xs text-slate-400">将自动生成 7 个标准阶段（拆改/水电/泥瓦/木工/油漆/安装/收尾），创建后可自由调整。</p>
           {err && <p className="text-sm text-red-500">{err}</p>}
-          <Button className="w-full" size="lg" disabled={create.isPending}>{create.isPending ? '创建中…' : '创建项目'}</Button>
+          <Button type="submit" className="w-full" size="lg" disabled={create.isPending}>{create.isPending ? '创建中…' : '创建项目'}</Button>
         </form>
       </Sheet>
     </div>

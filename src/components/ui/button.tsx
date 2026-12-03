@@ -14,6 +14,10 @@ import { cn } from '@/lib/utils';
  * 挂 press/hover/focus 三个 hook 的开销。原生 <button> 自带 Enter/Space
  * 触发，键盘可达性不受影响。
  *
+ * 不要给 type 兜底默认值：原生 <button> 在 <form> 内默认就是 submit，
+ * 一旦组件写成 type="button"，全站四个表单的提交按钮会集体静默失效
+ * （点登录没反应就是这个坑）。需要纯按钮的调用方自己显式声明。
+ *
  * 主题层把 --accent 设为墨色，因此 primary 就是"墨色实底"，
  * 与 Renova 一贯的主操作风格一致；黄铜只留给进度与选中态。
  */
@@ -43,7 +47,7 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
-  ({ className, variant = 'default', size = 'default', asChild = false, type = 'button', ...props }, ref) => {
+  ({ className, variant = 'default', size = 'default', asChild = false, ...props }, ref) => {
     const classes = cn(
       'button',
       VARIANT_CLASS[variant],
@@ -55,7 +59,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
     // asChild：只借视觉类，不额外产生节点
     if (asChild) return <Slot ref={ref} className={classes} {...(props as object)} />;
 
-    return <button ref={ref} type={type} className={classes} {...props} />;
+    return <button ref={ref} className={classes} {...props} />;
   },
 );
 Button.displayName = 'Button';

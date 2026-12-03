@@ -34,7 +34,7 @@ export default function ForgotPage() {
         <form className="space-y-4" onSubmit={onSubmit}>
           <Field label="注册邮箱"><Input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
           {err && <p className="text-sm text-red-500">{err}</p>}
-          <Button className="w-full" disabled={busy}>{busy ? '发送中…' : '发送重置邮件'}</Button>
+          <Button type="submit" className="w-full" disabled={busy}>{busy ? '发送中…' : '发送重置邮件'}</Button>
         </form>
       )}
     </div>
