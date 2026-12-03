@@ -60,8 +60,7 @@ export default function DashboardPage() {
               <Stat label="总预算" value={fmtMoney(budget)} />
               <Stat label="已承诺" value={fmtMoney(committed)} sub="下单未退" />
               <Stat label="已支出" value={fmtMoney(spent)}
-                sub={adjustment > 0 ? `含增项 ${fmtMoney(adjustment)}` : undefined}
-                tone={adjustment > 0 ? undefined : undefined} />
+                sub={adjustment > 0 ? `含增项 ${fmtMoney(adjustment)}` : undefined} />
               <Stat label="还可用" value={fmtMoney(remaining)}
                 tone={remaining < 0 ? 'text-red-600' : undefined}
                 sub={remaining < 0 ? '已透支' : `用掉 ${usedPct.toFixed(0)}%`} />

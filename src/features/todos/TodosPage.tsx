@@ -63,7 +63,7 @@ export default function TodosPage() {
 
           {acceptance.length > 0 && (
             <Card>
-              <CardHeader title={<span className="flex items-center gap-1.5"><ClipboardCheck size={15} className="text-blue-600" />验收与前置（{acceptance.length}）</span>} />
+              <CardHeader title={<span className="flex items-center gap-1.5"><ClipboardCheck size={15} className="text-[var(--renova-brass)]" />验收与前置（{acceptance.length}）</span>} />
               <ul className="divide-y divide-slate-50">
                 {acceptance.map((t) => (
                   <li key={t.id} className="flex items-center gap-3 py-2.5">

@@ -1,45 +1,61 @@
 import { forwardRef } from 'react';
 import type { ButtonHTMLAttributes } from 'react';
 import { Slot } from '@radix-ui/react-slot';
-import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '@/lib/utils';
 
 /**
- * 全站唯一按钮体系：
- * 主操作 = 墨色实底（克制、高级）；黄铜色只留给进度与状态高亮，不做按钮色。
+ * 全站唯一按钮：外观用 HeroUI 的 .button 类，元素仍是原生 <button>。
+ *
+ * 为什么不用 HeroUI 的 <Button>（React Aria）：
+ * 它会把 props 过一遍 filterDOMProps，title / type / value / name 等
+ * 不在白名单里的原生属性会被静默丢弃（图标按钮的 title 提示就没了）。
+ * 而 .button 的 hover / focus-visible / disabled / active 全部有标准 CSS
+ * 选择器兜底，挂在原生元素上视觉与状态反馈完全一致，还省掉每个按钮
+ * 挂 press/hover/focus 三个 hook 的开销。原生 <button> 自带 Enter/Space
+ * 触发，键盘可达性不受影响。
+ *
+ * 主题层把 --accent 设为墨色，因此 primary 就是"墨色实底"，
+ * 与 Renova 一贯的主操作风格一致；黄铜只留给进度与选中态。
  */
-const buttonVariants = cva(
-  'inline-flex items-center justify-center gap-1.5 rounded-lg text-sm font-medium whitespace-nowrap transition-all disabled:pointer-events-none disabled:opacity-45 active:scale-[0.985]',
-  {
-    variants: {
-      variant: {
-        default: 'bg-stone-900 text-white hover:bg-stone-700',
-        secondary: 'bg-stone-100 text-stone-800 hover:bg-stone-200',
-        outline: 'border border-stone-300 bg-white text-stone-700 hover:border-stone-400 hover:bg-stone-50',
-        ghost: 'text-stone-500 hover:bg-stone-100 hover:text-stone-800',
-        danger: 'bg-white text-red-600 border border-red-200 hover:bg-red-50 hover:border-red-300',
-      },
-      size: {
-        default: 'h-9 px-4',
-        sm: 'h-7 px-2.5 text-xs',
-        lg: 'h-11 px-6 text-[15px]',
-        icon: 'h-9 w-9',
-      },
-    },
-    defaultVariants: { variant: 'default', size: 'default' },
-  },
-);
+const VARIANT_CLASS = {
+  default: 'button--primary',
+  secondary: 'button--secondary',
+  outline: 'button--outline',
+  ghost: 'button--ghost',
+  danger: 'button--danger-soft',
+} as const;
 
-export interface ButtonProps
-  extends ButtonHTMLAttributes<HTMLButtonElement>,
-    VariantProps<typeof buttonVariants> {
+const SIZE_CLASS = {
+  default: 'button--md',
+  sm: 'button--sm',
+  lg: 'button--lg',
+  icon: 'button--md',
+} as const;
+
+type Variant = keyof typeof VARIANT_CLASS;
+type Size = keyof typeof SIZE_CLASS;
+
+export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+  variant?: Variant;
+  size?: Size;
+  /** 用唯一子元素（如 <a>）替换外层节点 */
   asChild?: boolean;
 }
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
-  ({ className, variant, size, asChild = false, ...props }, ref) => {
-    const Comp = asChild ? Slot : 'button';
-    return <Comp ref={ref} className={cn(buttonVariants({ variant, size }), className)} {...props} />;
+  ({ className, variant = 'default', size = 'default', asChild = false, type = 'button', ...props }, ref) => {
+    const classes = cn(
+      'button',
+      VARIANT_CLASS[variant],
+      SIZE_CLASS[size],
+      size === 'icon' && 'button--icon-only',
+      className,
+    );
+
+    // asChild：只借视觉类，不额外产生节点
+    if (asChild) return <Slot ref={ref} className={classes} {...(props as object)} />;
+
+    return <button ref={ref} type={type} className={classes} {...props} />;
   },
 );
 Button.displayName = 'Button';

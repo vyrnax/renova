@@ -80,14 +80,14 @@ export function AppShell() {
       {/* 内容区 */}
       <main className="min-w-0 flex-1 pb-24 md:pb-8">
         {/* 桌面顶条：移动端项目切换 */}
-        <div className="mb-2 flex items-center justify-between px-4 pt-4 md:hidden">
+        <div className="page-shell mb-2 flex items-center justify-between pt-4 md:hidden">
           <button className="flex items-center gap-1 rounded-full bg-stone-900 px-3.5 py-1.5 text-[13px] font-semibold text-white active:scale-[0.98]"
             onClick={() => { setCurrent(pid); nav('/projects'); }}>
             <span className="max-w-36 truncate">{project.name}</span>
             <ChevronsUpDown size={13} className="text-stone-400" />
           </button>
         </div>
-        <div className="mx-auto w-full max-w-[1120px] px-4 pt-2 md:px-8 md:pt-8">
+        <div className="page-shell pt-2 pb-6 md:pt-8 md:pb-10">
           <Suspense fallback={<ContentSkeleton />}>
             <Outlet context={{ project } satisfies { project: ProjectRow }} />
           </Suspense>
@@ -205,7 +205,7 @@ function ShellSkeleton() {
         </div>
       </aside>
       <main className="min-w-0 flex-1 pb-24 md:pb-8">
-        <div className="mx-auto w-full max-w-[1120px] px-4 pt-8 md:px-8">
+        <div className="page-shell pt-8">
           <div className="h-40 animate-pulse rounded-xl bg-stone-200/60" />
           <div className="mt-4 grid gap-4 lg:grid-cols-12">
             <div className="h-64 animate-pulse rounded-xl bg-stone-200/60 lg:col-span-7" />

@@ -30,7 +30,7 @@ export default function TemplatesPage() {
   }
 
   return (
-    <div className="mx-auto w-full max-w-3xl">
+    <div className="page-shell max-w-3xl">
       <div className="mb-4 flex items-center gap-2 pt-6">
         <button className="rounded-full p-1 hover:bg-slate-100" onClick={() => nav(-1)}><ChevronLeft size={20} /></button>
         <h1 className="text-lg font-bold">阶段模板</h1>

@@ -1,35 +1,46 @@
 import type { ReactNode } from 'react';
-import * as Dialog from '@radix-ui/react-dialog';
-import { X } from 'lucide-react';
+import { Sheet as HeroSheet } from '@heroui/react';
 import { cn } from '@/lib/utils';
 
-/** 移动端底部抽屉 / 桌面居中弹窗（shadcn 风格统一入口） */
-export function Sheet({ open, onOpenChange, title, children }: {
+/**
+ * 编辑抽屉：HeroUI Sheet（底层 React Aria Dialog）。
+ * 焦点陷阱 / Esc / 滚动锁 / 触屏下滑关闭都由它负责。
+ *
+ * 结构必须严格按 HeroUI anatomy 来，少一层都不渲染：
+ *   Root > Backdrop > Content > Dialog > (Handle / Header / Body / Footer)
+ * 早先我把 Backdrop 写成自闭合、又漏了 Dialog 层，结果是"点了没反应"
+ * 且只在控制台留一条组件报错，非常难查。
+ *
+ * 桌面端为什么给 Dialog 加 max-w-2xl：HeroUI 底部抽屉的面板始终是满宽的，
+ * 在 1440px 上会把表单字段拉到一千多像素，读起来很吃力。这里只收窄 Dialog
+ * （标题、正文、底部按钮一起居中），面板本身仍是满宽，不影响下滑手势与投影。
+ *
+ * 为什么不用 HeroUI Modal：Modal.Root 内部是 RAC 的 DialogTrigger，
+ * 要求 children 严格为 [trigger, overlay]，纯受控（没有真触发器）时
+ * 浮层根本不渲染。Sheet.Root 直接吃 isOpen / onOpenChange，语义正好
+ * 匹配我们「点列表项 -> 打开编辑面板」的用法。
+ */
+export function Sheet({ open, onOpenChange, title, children, className }: {
   open: boolean;
   onOpenChange: (v: boolean) => void;
   title: string;
   children: ReactNode;
+  className?: string;
 }) {
   return (
-    <Dialog.Root open={open} onOpenChange={onOpenChange}>
-      <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-40 bg-stone-900/45 backdrop-blur-[2px] data-[state=open]:animate-in data-[state=open]:fade-in" />
-        <Dialog.Content
-          className={cn(
-            'fixed z-50 bg-white shadow-2xl',
-            'inset-x-0 bottom-0 max-h-[88vh] rounded-t-2xl',
-            'md:inset-auto md:left-1/2 md:top-1/2 md:w-[520px] md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-2xl',
-          )}
-        >
-          <div className="flex items-center justify-between border-b border-stone-100 px-5 py-4">
-            <Dialog.Title className="text-[15px] font-semibold tracking-tight">{title}</Dialog.Title>
-            <Dialog.Close className="rounded-lg p-1.5 text-stone-400 hover:bg-stone-100 hover:text-stone-700">
-              <X size={17} />
-            </Dialog.Close>
-          </div>
-          <div className="max-h-[calc(88vh-61px)] overflow-y-auto px-5 py-5">{children}</div>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+    <HeroSheet isOpen={open} onOpenChange={onOpenChange} placement="bottom">
+      <HeroSheet.Backdrop variant="blur">
+        <HeroSheet.Content className={cn('max-h-[88dvh]', className)}>
+          <HeroSheet.Dialog className="mx-auto w-full max-w-2xl">
+            <HeroSheet.Handle />
+            <HeroSheet.CloseTrigger aria-label="关闭" />
+            <HeroSheet.Header className="pe-10">
+              <HeroSheet.Heading className="min-w-0 truncate">{title}</HeroSheet.Heading>
+            </HeroSheet.Header>
+            <HeroSheet.Body>{children}</HeroSheet.Body>
+          </HeroSheet.Dialog>
+        </HeroSheet.Content>
+      </HeroSheet.Backdrop>
+    </HeroSheet>
   );
 }

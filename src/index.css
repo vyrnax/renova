@@ -1,18 +1,27 @@
 @import "tailwindcss";
+@import "@heroui/styles";
 
 /* ============================================================
-   Renova 设计系统 · 简约高级感
-   原则：暖中性基底（stone）+ 单一黄铜点缀（brand），深色按钮 + 白卡细线，
-        一套圆角、一套字阶、数字等宽。冷 slate 灰阶整体重映射为暖调，
-        保证全站只有一个色彩体系。
+   Renova 设计系统 · 简约高级感（HeroUI v3 主题层）
+   原则：暖中性基底 + 单一黄铜点缀 + 墨色主操作；
+        一套圆角、一套字阶、数字等宽。
+   HeroUI v3 的语义变量（--background/--surface/--accent/...）
+   在此重映射为 Renova 色板，组件自动继承，无需逐处改写。
    ============================================================ */
-@theme {
-  /* 基底 */
-  --color-canvas: #f7f6f4;
-  --color-ink: #1c1917;
-  --color-line: #e7e5e4;
 
-  /* 黄铜品牌色（进度/高亮专用，克制使用） */
+/* 页面留白：桌面 32px、移动端 12px（小屏只留一点点，但必须有边界） */
+:root {
+  --page-gutter: 0.75rem;
+  --page-max: 1180px;
+}
+@media (min-width: 768px) {
+  :root {
+    --page-gutter: 2rem;
+  }
+}
+
+@theme {
+  /* 黄铜品牌色（进度/高亮/选中态专用，克制使用） */
   --color-primary-50: #f9f4ea;
   --color-primary-100: #f0e2c4;
   --color-primary-200: #e4cb95;
@@ -20,7 +29,7 @@
   --color-primary-600: #a2732f;
   --color-primary-700: #7d5a26;
 
-  /* 冷灰 → 暖石重映射：全站 slate-* 自动变为 stone 体系 */
+  /* 冷灰 -> 暖石重映射：全站既有 slate-* 类名自动落到暖调 */
   --color-slate-50: #fafaf9;
   --color-slate-100: #f5f5f4;
   --color-slate-200: #e7e5e4;
@@ -33,11 +42,119 @@
   --color-slate-900: #1c1917;
 }
 
+/* ---------- HeroUI 语义变量：暖中性 + 黄铜 ---------- */
+:root,
+[data-theme="light"],
+.default {
+  color-scheme: light;
+
+  /* 画布与文字 */
+  --background: #f7f6f4;
+  --foreground: #1c1917;
+
+  /* 卡片/面板 */
+  --surface: #ffffff;
+  --surface-foreground: #1c1917;
+  --surface-secondary: #f5f5f4;
+  --surface-tertiary: #eceae8;
+
+  /* 浮层 */
+  --overlay: #ffffff;
+  --overlay-foreground: #1c1917;
+
+  /* 弱化文字 */
+  --muted: #78716c;
+
+  /* 主操作 = 墨色实底。HeroUI 的 primary 取 --accent，故 accent 设墨色；
+     黄铜留给进度与选中态（由组件级变量注入，见下方 .progress-bar 等）。
+     注意：--default 被 39 个组件当作“中性浅灰底”（chip 底、进度轨道、
+     accordion 底、secondary 按钮），绝不能设成深色。 */
+  --accent: #1c1917;
+  --accent-foreground: #ffffff;
+  --accent-hover: #292524;
+  --accent-soft: #f5f5f4;
+  --accent-soft-foreground: #1c1917;
+  --accent-soft-hover: #eceae8;
+
+  /* 中性浅灰：chip / 轨道 / 次级按钮 */
+  --default: #f0efed;
+  --default-foreground: #1c1917;
+  --default-hover: #e7e5e4;
+  --default-soft: #f5f5f4;
+  --default-soft-foreground: #44403c;
+  --default-soft-hover: #eceae8;
+
+  /* 分隔与描边：细线是高级感的来源 */
+  --border: #e7e5e4;
+  --separator: #eceae8;
+  --focus: #c69a54;
+  --link: #1c1917;
+
+  /* 状态色：压饱和度，避免廉价感 */
+  --success: #4f7a5a;
+  --success-foreground: #ffffff;
+  --success-soft: #eef3ef;
+  --success-soft-foreground: #3c5f46;
+  --warning: #b8863b;
+  --warning-foreground: #ffffff;
+  --warning-soft: #f9f4ea;
+  --warning-soft-foreground: #7d5a26;
+  --danger: #b4453c;
+  --danger-foreground: #ffffff;
+  --danger-soft: #f8edeb;
+  --danger-soft-foreground: #8f3630;
+
+  /* 表单控件：保留一圈细线（HeroUI 默认无边框，与我们的台账密度不符） */
+  --field-background: #ffffff;
+  --field-foreground: #1c1917;
+  --field-placeholder: #a8a29e;
+  --field-border: #d6d3d1;
+  --field-border-width: 1px;
+  --field-border-hover: #a8a29e;
+  --field-border-focus: #b9863b;
+
+  /* 分段控件 */
+  --segment: #ffffff;
+  --segment-foreground: #1c1917;
+
+  /* 形制：HeroUI 的卡片/按钮取 rounded-3xl（默认 1.5rem），
+     这里收敛到 14px，既保留圆润又不显臃肿；控件圆角 10px。 */
+  --radius: 0.625rem;
+  --surface-shadow: 0 1px 2px 0 rgba(28, 25, 23, 0.05);
+  --overlay-shadow: 0 10px 38px -10px rgba(28, 25, 23, 0.22), 0 4px 14px -6px rgba(28, 25, 23, 0.12);
+  --field-shadow: 0 0 0 0 transparent;
+
+  --backdrop: rgba(28, 25, 23, 0.42);
+}
+
+/* 品牌黄铜：进度、选中、高亮的专用色，与墨色主操作分工 */
+:root {
+  --renova-brass: #b9863b;
+  --renova-brass-soft: #f9f4ea;
+  --renova-brass-line: #e4cb95;
+}
+
+/* HeroUI 的圆角尺度：卡片/按钮/浮层统一走 radius-3xl，在此收口 */
+@theme {
+  --radius-3xl: 0.875rem;
+  --radius-2xl: 0.75rem;
+  --radius-xl: 0.625rem;
+  --radius-sm: 0.5rem;
+}
+
+/* 进度类组件改用黄铜（HeroUI 默认取 --accent，而我们的 accent 是墨色） */
+.progress-bar__track,
+.meter__track { background-color: #eceae8; }
+.progress-bar__fill,
+.meter__fill { background-color: var(--renova-brass); }
+.progress-circle__track { stroke: #eceae8; }
+.progress-circle__fill { stroke: var(--renova-brass); }
+
 html { -webkit-text-size-adjust: 100%; }
 
 body {
-  background: var(--color-canvas);
-  color: var(--color-ink);
+  background: var(--background);
+  color: var(--foreground);
   font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC",
     "Microsoft YaHei", "Segoe UI", sans-serif;
   -webkit-font-smoothing: antialiased;
@@ -47,15 +164,7 @@ h1, h2, h3 { letter-spacing: -0.015em; }
 
 ::selection { background: #e9dfc8; }
 
-button, a {
-  -webkit-tap-highlight-color: transparent;
-  transition: transform 0.15s ease, background-color 0.15s ease,
-    color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease;
-}
-
-input, select, textarea {
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
-}
+button, a { -webkit-tap-highlight-color: transparent; }
 
 /* 金额/百分比一律等宽数字，对齐即高级 */
 .num, table td, table th { font-variant-numeric: tabular-nums; }
@@ -63,6 +172,17 @@ input, select, textarea {
 .safe-bottom { padding-bottom: env(safe-area-inset-bottom); }
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { scrollbar-width: none; }
+
+/* 页面容器：全站唯一留白口径（桌面 32px / 移动 12px）。
+   必须放在 components 层，否则无层规则会盖住页面里的 max-w-* 工具类。 */
+@layer components {
+  .page-shell {
+    width: 100%;
+    max-width: var(--page-max);
+    margin-inline: auto;
+    padding-inline: var(--page-gutter);
+  }
+}
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {

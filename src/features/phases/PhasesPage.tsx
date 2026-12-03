@@ -81,7 +81,7 @@ export default function PhasesPage() {
               {(p.self_purchase_pending_count > 0 || p.acceptance_pending_count > 0) && (
                 <div className="mt-2 flex gap-2 text-[11px]">
                   {p.self_purchase_pending_count > 0 && <span className="rounded-full bg-primary-50 px-2 py-0.5 text-primary-700">采购待办 {p.self_purchase_pending_count}</span>}
-                  {p.acceptance_pending_count > 0 && <span className="rounded-full bg-blue-50 px-2 py-0.5 text-blue-600">验收未完成 {p.acceptance_pending_count}</span>}
+                  {p.acceptance_pending_count > 0 && <span className="rounded-full bg-teal-50 px-2 py-0.5 text-teal-700">验收未完成 {p.acceptance_pending_count}</span>}
                 </div>
               )}
               <button className="mt-2 text-xs text-primary-600" onClick={(e) => {

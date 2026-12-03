@@ -82,7 +82,7 @@ export default function BudgetPage() {
                   <button className="hover:text-primary-600" onClick={() => nav(`/p/${pid}/phases/${p.id}?tab=items`)}>{p.name}</button>
                   <span>{p.progress}%</span>
                 </div>
-                <ProgressBar value={p.progress} tone={p.is_delayed ? 'bg-red-400' : 'bg-blue-400'} />
+                <ProgressBar value={p.progress} tone={p.is_delayed ? 'bg-red-400' : p.progress >= 100 ? 'bg-teal-600' : undefined} />
               </div>
             ))}
           </div>

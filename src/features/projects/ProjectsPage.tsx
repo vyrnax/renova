@@ -42,7 +42,7 @@ export default function ProjectsPage() {
   }
 
   return (
-    <div className="mx-auto w-full max-w-3xl px-4 py-6">
+    <div className="page-shell max-w-3xl py-6">
       <PageHeader title="我的装修项目" extra={
         <div className="flex gap-2">
           <Button variant="ghost" size="icon" onClick={() => nav('/templates')} title="阶段模板"><FileStack size={18} /></Button>
