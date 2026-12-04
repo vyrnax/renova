@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" role="img" aria-label="renova app icon">
+    <title>renova app icon</title>
+
+    <!-- iOS app icon background: keep square, system applies corner radius -->
+    <rect width="1024" height="1024" fill="#0A1F33"/>
+
+    <!-- Progress ring with opening at upper-right -->
+    <path d="M782.4 439.5
+           A280 280 0 1 1 584.5 241.6"
+          fill="none"
+          stroke="#FFFFFF"
+          stroke-width="64"
+          stroke-linecap="round"/>
+
+    <!-- Roof / renovation mark -->
+    <path d="M330 610 L512 420 L694 610"
+          fill="none"
+          stroke="#FFFFFF"
+          stroke-width="64"
+          stroke-linecap="round"
+          stroke-linejoin="round"/>
+
+    <!-- Progress node -->
+    <circle cx="710" cy="314" r="34" fill="#FF6A2B"/>
+</svg>

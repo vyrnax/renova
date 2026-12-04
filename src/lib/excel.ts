@@ -146,13 +146,30 @@ export async function buildBudgetExpenseWorkbook(ctx: BudgetExpenseCtx): Promise
     if (actual > budget) row.getCell(6).font = { color: { argb: 'FFB4453C' } };
   }
 
-  // 合计行：预算/支出/差额纵向求和，Excel 里可直接复核
+  // 合计行：预算/支出/差额纵向求和，Excel 里可直接复核。
+  // 必须传 { formula, result } 对象——exceljs 只在对象形态下才写 <f>，
+  // 传 "=SUM(...)" 字符串会被当成文本单元格，用户看到的就是公式本身而不是结果。
+  // result 是预先算好的缓存值：Excel/WPS 打开会重算成公式结果，
+  // 而手机预览、Numbers、Google Sheets 这类不重算的查看器直接读它，不会显示空白。
   if (ctx.budgets.length) {
     const last = ctx.budgets.length + 1;
-    const sum = s1.addRow(['合计', '', '', `=SUM(D2:D${last})`, `=SUM(E2:E${last})`, `=SUM(F2:F${last})`]);
+    // 缓存值按"列里实际写入的值"累加，而不是先汇总再相减：
+    // 差额列每行都单独 round2 过，两种算法在分位上可能差一分钱，
+    // 那样 Excel 一重算，合计就会和肉眼看到的各行之和不一致。
+    let tBudget = 0, tActual = 0, tDiff = 0;
+    for (const r of ctx.budgets) {
+      const b = Number(r.budget_amount ?? 0);
+      const a = Number(r.actual_amount ?? 0);
+      tBudget += b; tActual += a; tDiff += Math.round((b - a) * 100) / 100;
+    }
+    tBudget = round2(tBudget); tActual = round2(tActual); tDiff = round2(tDiff);
+    const sum = s1.addRow(['合计', '', '']);
     sum.font = { bold: true };
-    sum.eachCell((cell, idx) => {
-      if (idx >= 4) { cell.numFmt = '#,##0.00'; cell.alignment = { horizontal: 'right' }; }
+    ([['D', tBudget], ['E', tActual], ['F', tDiff]] as const).forEach(([col, cached]) => {
+      const cell = sum.getCell(col);
+      cell.value = { formula: `SUM(${col}2:${col}${last})`, result: cached };
+      cell.numFmt = '#,##0.00';
+      cell.alignment = { horizontal: 'right' };
     });
   }
 
@@ -182,9 +199,11 @@ export async function buildBudgetExpenseWorkbook(ctx: BudgetExpenseCtx): Promise
 
   if (ctx.expenses.length) {
     const lastE = ctx.expenses.length + 1;
-    const sum2 = s2.addRow(['合计', '', '', `=SUM(D2:D${lastE})`, '', '', '', '', '']);
+    const tPaid = round2(ctx.expenses.reduce((a, r) => a + Number(r.amount ?? 0), 0));
+    const sum2 = s2.addRow(['合计', '', '']);
     sum2.font = { bold: true };
-    const c = sum2.getCell(4);
+    const c = sum2.getCell('D');
+    c.value = { formula: `SUM(D2:D${lastE})`, result: tPaid };
     c.numFmt = '#,##0.00';
     c.alignment = { horizontal: 'right' };
   }

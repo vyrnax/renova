@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 410 160" width="410" height="160" role="img" aria-label="renova logo">
+    <title>renova logo</title>
+
+    <!-- Icon mark, scaled from the 1024 master -->
+    <g transform="translate(16,16) scale(0.125)">
+        <!-- Progress ring -->
+        <path d="M782.4 439.5
+             A280 280 0 1 1 584.5 241.6"
+              fill="none"
+              stroke="#0A1F33"
+              stroke-width="64"
+              stroke-linecap="round"/>
+
+        <!-- Roof / renovation mark -->
+        <path d="M330 610 L512 420 L694 610"
+              fill="none"
+              stroke="#0A1F33"
+              stroke-width="64"
+              stroke-linecap="round"
+              stroke-linejoin="round"/>
+
+        <!-- Progress node -->
+        <circle cx="710" cy="314" r="34" fill="#FF6A2B"/>
+    </g>
+
+    <!-- Wordmark -->
+    <text x="176" y="100"
+          font-family="Inter, 'Helvetica Neue', Helvetica, Arial, sans-serif"
+          font-size="64"
+          font-weight="600"
+          letter-spacing="-2.5"
+          fill="#0A1F33">renova</text>
+</svg>
