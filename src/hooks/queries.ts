@@ -1,26 +1,34 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabase';
+import { scopeKey } from '@/lib/queryScope';
 import { isMock, mockProjects, mockPhases, mockMaterials, mockExpenses, mockChecklist, mockMembers, mockFiles, mockCategories, mockTemplates, mockDashboard, mockSiteLogs } from '@/lib/mock';
 import type {
   ProjectRow, PhaseRow, MaterialRow, Expense, ChecklistItem,
   ProjectMember, ProjectFile, Category, PhaseTemplate, DashboardData, Material, Phase, SiteLog,
 } from '@/types';
 
-/** QueryKey 工厂：失效范围一目了然 */
+/**
+ * QueryKey 工厂：失效范围一目了然。
+ *
+ * 每段前面都拼 scopeKey()（当前登录用户 id），这样换账号后 key 天然不同，
+ * 不会把上一个人的缓存当成自己的数据渲染出来。
+ */
 export const qk = {
-  projects: ['projects'] as const,
-  project: (pid: string) => ['projects', pid] as const,
-  dashboard: (pid: string) => ['projects', pid, 'dashboard'] as const,
-  phases: (pid: string) => ['projects', pid, 'phases'] as const,
-  checklist: (pid: string) => ['projects', pid, 'checklist'] as const,
-  materials: (pid: string) => ['projects', pid, 'materials'] as const,
-  expenses: (pid: string) => ['projects', pid, 'expenses'] as const,
-  costs: (pid: string) => ['projects', pid, 'costs'] as const,
-  files: (pid: string) => ['projects', pid, 'files'] as const,
-  members: (pid: string) => ['projects', pid, 'members'] as const,
-  categories: ['categories'] as const,
-  templates: ['templates'] as const,
-  siteLogs: (pid: string) => ['projects', pid, 'site-logs'] as const,
+  // 无参的 key 必须写成 getter：模块级常量会在加载时把 scopeKey() 固化，
+  // 换账号后就再也不会变，等于白加。getter 保证每次访问都取当前用户。
+  get projects() { return [scopeKey(), 'projects'] as const; },
+  get categories() { return [scopeKey(), 'categories'] as const; },
+  get templates() { return [scopeKey(), 'templates'] as const; },
+  project: (pid: string) => [scopeKey(), 'projects', pid] as const,
+  dashboard: (pid: string) => [scopeKey(), 'projects', pid, 'dashboard'] as const,
+  phases: (pid: string) => [scopeKey(), 'projects', pid, 'phases'] as const,
+  checklist: (pid: string) => [scopeKey(), 'projects', pid, 'checklist'] as const,
+  materials: (pid: string) => [scopeKey(), 'projects', pid, 'materials'] as const,
+  expenses: (pid: string) => [scopeKey(), 'projects', pid, 'expenses'] as const,
+  costs: (pid: string) => [scopeKey(), 'projects', pid, 'costs'] as const,
+  files: (pid: string) => [scopeKey(), 'projects', pid, 'files'] as const,
+  members: (pid: string) => [scopeKey(), 'projects', pid, 'members'] as const,
+  siteLogs: (pid: string) => [scopeKey(), 'projects', pid, 'site-logs'] as const,
 };
 
 /** 全局失效工具：任何写操作后刷新项目相关缓存 */

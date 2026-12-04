@@ -5,7 +5,7 @@ import { usePhases, useChecklist, useUpsertChecklist, useUpsertPhase, useSavePha
 import type { ProjectRow, ChecklistItem } from '@/types';
 import { Card, CardHeader } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Input, Textarea, Field, Select } from '@/components/ui/input';
+import { DateInput, Field, Input, Select, Textarea } from '@/components/ui/input';
 import { Sheet } from '@/components/ui/sheet';
 import { Badge } from '@/components/ui/badge';
 import { ProgressBar, EmptyState } from '@/components/ui/misc';
@@ -119,7 +119,7 @@ export default function PlanTab({ pid, phId }: { pid: string; phId: string }) {
               </Select>
             </Field>
             <Field label="实际开工日期">
-              <Input type="date" value={phase.actual_start_date ?? ''} onChange={(e) => void patch({ actual_start_date: e.target.value || null })} />
+              <DateInput value={phase.actual_start_date ?? ''} onChange={(e) => void patch({ actual_start_date: e.target.value || null })} />
             </Field>
             <Field label="预计工期（天）">
               <Input type="number" min={1} value={phase.planned_duration_days ?? ''}

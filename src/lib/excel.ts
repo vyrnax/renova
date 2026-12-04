@@ -68,6 +68,132 @@ async function writeWorkbook(buf: ArrayBuffer, filename: string): Promise<void> 
   setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 30_000);
 }
 
+/**
+ * 「明细与支出」报表（两个 sheet）。
+ *
+ * 为什么合成一个文件：一条预算（明细）可能对应多笔支出——先付定金、再付尾款、
+ * 后面又补一次退货重买。拆成两个 CSV 时用户要自己对行，合到一个工作簿里
+ * 就能第一张看"每项预算花了多少"，第二张看"每一笔钱是什么时候付给谁的"。
+ *
+ * Sheet1 预算汇总：归属阶段 / 归属分类 / 名称 / 预算 / 总支出 / 差额
+ * Sheet2 支出明细：日期 / 项目 / 类别 / 金额 / 是否增项 / 支付方式 / 商家 / 关联明细 / 备注
+ *   末列「关联明细」是把两张表串起来的钥匙，否则"多次支出对一条预算"仍然要靠猜。
+ */
+export interface BudgetExpenseRow {
+  phase_name: string | null;
+  category_name: string | null;
+  name: string;
+  budget_amount: number | null;
+  actual_amount: number | null;
+}
+
+export interface ExpenseReportRow {
+  paid_date: string | null;
+  title: string;
+  category_name: string | null;
+  amount: number | null;
+  is_adjustment: boolean | null;
+  payment_method: string | null;
+  supplier: string | null;
+  material_name: string | null;
+  notes: string | null;
+}
+
+export interface BudgetExpenseCtx {
+  projectName: string;
+  budgets: BudgetExpenseRow[];
+  expenses: ExpenseReportRow[];
+  /** 支付方式 code -> 中文；由调用方从字典传入，避免 lib/excel 反向依赖 lib/dict */
+  paymentLabels: Record<string, string>;
+}
+
+export async function buildBudgetExpenseWorkbook(ctx: BudgetExpenseCtx): Promise<void> {
+  const ExcelJS = await import('exceljs');
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'Renova';
+  wb.created = new Date();
+
+  /**
+   * 统一表头样式：墨底白字，与明细模板一个口径。
+   * exceljs 是 await import 进来的，拿不到 ExcelJS.Row 命名空间类型，
+   * 因此这里保持内联调用而不抽成独立函数（文件内既有写法也是如此）。
+   */
+  // ---------------- Sheet1 预算汇总 ----------------
+  const s1 = wb.addWorksheet('预算汇总', { views: [{ state: 'frozen', ySplit: 1 }] });
+  const h1 = s1.addRow(['归属阶段', '归属分类', '名称', '预算', '总支出', '差额']);
+  h1.eachCell((cell) => {
+    cell.font = { bold: true, color: { argb: 'FFFFFFFF' }, size: 11 };
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF292524' } };
+    cell.alignment = { vertical: 'middle', horizontal: 'center' };
+    cell.border = { bottom: { style: 'thin', color: { argb: 'FF78716C' } } };
+  });
+  h1.height = 24;
+  [16, 14, 30, 14, 14, 14].forEach((w, i) => { s1.getColumn(i + 1).width = w; });
+
+  for (const r of ctx.budgets) {
+    const budget = Number(r.budget_amount ?? 0);
+    const actual = Number(r.actual_amount ?? 0);
+    const row = s1.addRow([
+      r.phase_name ?? '', r.category_name ?? '未分类', r.name,
+      budget, actual, Math.round((budget - actual) * 100) / 100,
+    ]);
+    // 金额一律两位小数显示，差额为负（超支）标红
+    for (const idx of [4, 5, 6]) {
+      const cell = row.getCell(idx);
+      cell.numFmt = '#,##0.00';
+      cell.alignment = { horizontal: 'right' };
+    }
+    if (actual > budget) row.getCell(6).font = { color: { argb: 'FFB4453C' } };
+  }
+
+  // 合计行：预算/支出/差额纵向求和，Excel 里可直接复核
+  if (ctx.budgets.length) {
+    const last = ctx.budgets.length + 1;
+    const sum = s1.addRow(['合计', '', '', `=SUM(D2:D${last})`, `=SUM(E2:E${last})`, `=SUM(F2:F${last})`]);
+    sum.font = { bold: true };
+    sum.eachCell((cell, idx) => {
+      if (idx >= 4) { cell.numFmt = '#,##0.00'; cell.alignment = { horizontal: 'right' }; }
+    });
+  }
+
+  // ---------------- Sheet2 支出明细 ----------------
+  const s2 = wb.addWorksheet('支出明细', { views: [{ state: 'frozen', ySplit: 1 }] });
+  const h2 = s2.addRow(['日期', '项目', '类别', '金额', '是否增项', '支付方式', '商家', '关联明细', '备注']);
+  h2.eachCell((cell) => {
+    cell.font = { bold: true, color: { argb: 'FFFFFFFF' }, size: 11 };
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF292524' } };
+    cell.alignment = { vertical: 'middle', horizontal: 'center' };
+    cell.border = { bottom: { style: 'thin', color: { argb: 'FF78716C' } } };
+  });
+  h2.height = 24;
+  [12, 28, 12, 12, 10, 12, 18, 26, 28].forEach((w, i) => { s2.getColumn(i + 1).width = w; });
+
+  for (const r of ctx.expenses) {
+    const row = s2.addRow([
+      r.paid_date ?? '', r.title, r.category_name ?? '未分类', Number(r.amount ?? 0),
+      r.is_adjustment ? '增项' : '', ctx.paymentLabels[r.payment_method ?? ''] ?? r.payment_method ?? '',
+      r.supplier ?? '', r.material_name ?? '', r.notes ?? '',
+    ]);
+    const amt = row.getCell(4);
+    amt.numFmt = '#,##0.00';
+    amt.alignment = { horizontal: 'right' };
+    if (r.is_adjustment) row.getCell(5).font = { color: { argb: 'FFB4453C' } };
+  }
+
+  if (ctx.expenses.length) {
+    const lastE = ctx.expenses.length + 1;
+    const sum2 = s2.addRow(['合计', '', '', `=SUM(D2:D${lastE})`, '', '', '', '', '']);
+    sum2.font = { bold: true };
+    const c = sum2.getCell(4);
+    c.numFmt = '#,##0.00';
+    c.alignment = { horizontal: 'right' };
+  }
+
+  const buf = await wb.xlsx.writeBuffer();
+  const day = new Date().toISOString().slice(0, 10);
+  await writeWorkbook(buf as ArrayBuffer, `明细与支出-${ctx.projectName}-${day}.xlsx`);
+}
+
 function colLetter(i: number): string {
   let s = '';
   let n = i + 1;

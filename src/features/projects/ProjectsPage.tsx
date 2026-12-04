@@ -7,7 +7,7 @@ import { useAppStore } from '@/hooks/useAppStore';
 import { fmtMoney } from '@/lib/format';
 import { friendlyError } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
-import { Input, Field } from '@/components/ui/input';
+import { DateInput, Field, Input } from '@/components/ui/input';
 import { Card } from '@/components/ui/card';
 import { Sheet } from '@/components/ui/sheet';
 import { ProgressBar, EmptyState, PageHeader, Skeleton } from '@/components/ui/misc';
@@ -86,8 +86,8 @@ export default function ProjectsPage() {
           <Field label="地址（选填）"><Input value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} /></Field>
           <Field label="总预算（元）"><Input type="number" min={0} step="0.01" inputMode="decimal" value={form.total_budget} onChange={(e) => setForm({ ...form, total_budget: e.target.value })} /></Field>
           <div className="grid grid-cols-2 gap-3">
-            <Field label="预计开工"><Input type="date" value={form.start_date} onChange={(e) => setForm({ ...form, start_date: e.target.value })} /></Field>
-            <Field label="预计完工"><Input type="date" value={form.expected_end_date} onChange={(e) => setForm({ ...form, expected_end_date: e.target.value })} /></Field>
+            <Field label="预计开工"><DateInput value={form.start_date} onChange={(e) => setForm({ ...form, start_date: e.target.value })} /></Field>
+            <Field label="预计完工"><DateInput value={form.expected_end_date} onChange={(e) => setForm({ ...form, expected_end_date: e.target.value })} /></Field>
           </div>
           <p className="text-xs text-slate-400">将自动生成 7 个标准阶段（拆改/水电/泥瓦/木工/油漆/安装/收尾），创建后可自由调整。</p>
           {err && <p className="text-sm text-red-500">{err}</p>}

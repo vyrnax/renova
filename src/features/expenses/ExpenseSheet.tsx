@@ -4,7 +4,7 @@ import { PAYMENT_METHOD } from '@/lib/dict';
 import { today } from '@/lib/dates';
 import { friendlyError } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
-import { Input, Field, Select } from '@/components/ui/input';
+import { DateInput, Field, Input, Select } from '@/components/ui/input';
 import { Sheet } from '@/components/ui/sheet';
 import { SpaceInput } from '@/components/SpaceInput';
 import type { Expense, MaterialRow } from '@/types';
@@ -80,7 +80,7 @@ export function ExpenseSheet({ open, onOpenChange, pid, expense, presetMaterial 
         <Field label="标题"><Input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="如：厨房墙砖货款" autoFocus /></Field>
         <div className="grid grid-cols-2 gap-3">
           <Field label="金额（元）"><Input type="number" min={0.01} step="0.01" inputMode="decimal" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} /></Field>
-          <Field label="日期"><Input type="date" value={form.paid_date} onChange={(e) => setForm({ ...form, paid_date: e.target.value })} /></Field>
+          <Field label="日期"><DateInput value={form.paid_date} onChange={(e) => setForm({ ...form, paid_date: e.target.value })} /></Field>
         </div>
         <div className="grid grid-cols-2 gap-3">
           <Field label="类别">

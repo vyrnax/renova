@@ -173,6 +173,14 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { scrollbar-width: none; }
 
+/* 日期输入：整框可点由 components/ui/input.tsx 的 DateInput 负责
+   （点击调用 showPicker()）。这里只给光标，提示"这里可以点"。 */
+input[type="date"],
+input[type="time"],
+input[type="month"] {
+  cursor: pointer;
+}
+
 /* 页面容器：全站唯一留白口径（桌面 32px / 移动 12px）。
    必须放在 components 层，否则无层规则会盖住页面里的 max-w-* 工具类。 */
 @layer components {

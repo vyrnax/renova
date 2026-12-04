@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useOutletContext } from 'react-router-dom';
+import { diffDays } from '@/lib/dates';
 import { useUpdateProject, useDeleteProject, useTemplates } from '@/hooks/queries';
 import { Card, CardHeader } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Input, Field, Select } from '@/components/ui/input';
+import { DateInput, Input, Field, Select } from '@/components/ui/input';
 import { PageHeader } from '@/components/ui/misc';
 import { PROGRESS_MODE, WEIGHT_MODE, PROJECT_STATUS } from '@/lib/dict';
 import { supabase } from '@/lib/supabase';
@@ -19,10 +20,21 @@ export default function SettingsPage() {
   const nav = useNavigate();
   const update = useUpdateProject();
   const del = useDeleteProject();
-  const [form, setForm] = useState({ name: project.name, address: project.address ?? '', total_budget: String(project.total_budget), start_date: project.start_date ?? '', expected_end_date: project.expected_end_date ?? '' });
+  const [form, setForm] = useState({
+    name: project.name, address: project.address ?? '', total_budget: String(project.total_budget),
+    start_date: project.start_date ?? '', expected_end_date: project.expected_end_date ?? '',
+    actual_start_date: project.actual_start_date ?? '', actual_end_date: project.actual_end_date ?? '',
+  });
   const [storageUsed, setStorageUsed] = useState<number | null>(null);
   const [err, setErr] = useState('');
   const { data: templates } = useTemplates();
+
+  /**
+   * 工期天数：含首尾两天，与项目默认口径 include_start_day 一致。
+   * 10-12 开工、10-15 完工 = 4 天，不是 date-fns 直接算出来的 3 天。
+   * 注意只用于"工期"；"晚几天/提前几天"是日历差，用 diffDays 原值。
+   */
+  const spanDays = (from: string, to: string) => Math.abs(diffDays(from, to)) + 1;
 
   useEffect(() => {
     if (!isAdmin) return;
@@ -44,6 +56,7 @@ export default function SettingsPage() {
           name: form.name.trim(), address: form.address || null,
           total_budget: Number(form.total_budget) || 0,
           start_date: form.start_date || null, expected_end_date: form.expected_end_date || null,
+          actual_start_date: form.actual_start_date || null, actual_end_date: form.actual_end_date || null,
         },
       });
       alert('已保存');
@@ -64,10 +77,25 @@ export default function SettingsPage() {
             <Field label="项目名称"><Input disabled={!isAdmin} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
             <Field label="地址"><Input disabled={!isAdmin} value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} /></Field>
             <Field label="总预算（元）"><Input disabled={!isAdmin} type="number" min={0} value={form.total_budget} onChange={(e) => setForm({ ...form, total_budget: e.target.value })} /></Field>
+            {/* 计划 vs 实际：装修里这两个几乎永远不一样，并排放才好复盘 */}
             <div className="grid grid-cols-2 gap-3">
-              <Field label="预计开工"><Input disabled={!isAdmin} type="date" value={form.start_date} onChange={(e) => setForm({ ...form, start_date: e.target.value })} /></Field>
-              <Field label="预计完工"><Input disabled={!isAdmin} type="date" value={form.expected_end_date} onChange={(e) => setForm({ ...form, expected_end_date: e.target.value })} /></Field>
+              <Field label="预计开工"><DateInput disabled={!isAdmin} value={form.start_date} onChange={(e) => setForm({ ...form, start_date: e.target.value })} /></Field>
+              <Field label="预计完工"><DateInput disabled={!isAdmin} value={form.expected_end_date} onChange={(e) => setForm({ ...form, expected_end_date: e.target.value })} /></Field>
+              <Field label="实际开工"><DateInput disabled={!isAdmin} value={form.actual_start_date} onChange={(e) => setForm({ ...form, actual_start_date: e.target.value })} /></Field>
+              <Field label="实际完工"><DateInput disabled={!isAdmin} value={form.actual_end_date} onChange={(e) => setForm({ ...form, actual_end_date: e.target.value })} /></Field>
             </div>
+            {form.actual_start_date && form.actual_end_date && (
+              <p className="text-xs text-slate-400">
+                实际工期 {spanDays(form.actual_start_date, form.actual_end_date)} 天
+                {(() => {
+                  if (!form.expected_end_date) return null;
+                  // 偏差是"晚了几天的日历差"，不能含首尾，否则正好按期完工也会显示"晚 1 天"
+                  const late = diffDays(form.expected_end_date, form.actual_end_date);
+                  if (late === 0) return <span> · 与预计一致</span>;
+                  return <> · 比预计{late > 0 ? '晚' : '提前'} {Math.abs(late)} 天</>;
+                })()}
+              </p>
+            )}
             {err && <p className="text-sm text-red-500">{err}</p>}
             {isAdmin && <Button onClick={save} disabled={update.isPending}>保存基本信息</Button>}
           </div>

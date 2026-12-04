@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import { useParams, useOutletContext, useNavigate } from 'react-router-dom';
-import { Download, Upload, FileText } from 'lucide-react';
+import { Download, Upload, FileSpreadsheet } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/hooks/useAuth';
-import { downloadCsv } from '@/lib/csv';
+import { useMaterials, useExpenses, useCategories } from '@/hooks/queries';
+import { buildBudgetExpenseWorkbook } from '@/lib/excel';
+import { PAYMENT_METHOD } from '@/lib/dict';
 import { friendlyError } from '@/lib/utils';
 import { Card, CardHeader } from '@/components/ui/card';
 import { MaterialsExcelPanel } from './MaterialsExcel';
@@ -29,7 +31,8 @@ interface Backup {
 
 /**
  * 数据备份与迁移（吸收筑记"导出"模块）。
- * 导出 = 全量 JSON + 明细/支出 CSV；导入 = 复制成新项目，绝不覆盖现有数据。
+ * 导出 = 全量 JSON（可回灌）+ 明细与支出 Excel 报表（给人看/对账）；
+ * 导入 = 复制成新项目，绝不覆盖现有数据。
  */
 export default function DataPage() {
   const { pid = '' } = useParams();
@@ -38,6 +41,9 @@ export default function DataPage() {
   const { user } = useAuth();
   const [busy, setBusy] = useState('');
   const [msg, setMsg] = useState('');
+  const { data: materials } = useMaterials(pid);
+  const { data: expenses } = useExpenses(pid);
+  const { data: categories } = useCategories();
 
   async function collect(): Promise<Backup> {
     const pick = async (table: string, order?: string) => {
@@ -86,32 +92,53 @@ export default function DataPage() {
     finally { setBusy(''); }
   }
 
-  async function exportCsv(kind: 'materials' | 'expenses') {
-    setBusy(kind); setMsg('');
+  /**
+   * 导出「明细与支出」Excel 报表（两个 sheet）。
+   * 取代原先的"明细 CSV + 支出 CSV"：一条预算常对应多笔支出，
+   * 拆两个文件时用户要自己对行，合并后第一张看预算 vs 总支出、
+   * 第二张逐笔流水并用「关联明细」串回同一条预算。
+   *
+   * 数据走已有的 hooks 而不是另开三条 supabase 查询：
+   * 一来复用缓存不重复打库，二来 mock 预览下也能导出（直接查库会在 mock 里失败）。
+   */
+  async function exportReport() {
+    setBusy('report'); setMsg('');
     try {
-      if (kind === 'materials') {
-        const { data, error } = await supabase.from('v_materials')
-          .select('phase_name,name,space,category_name,brand_model,spec,quantity,unit,unit_price,budget_amount,actual_amount,budget_diff,procurement_type,procurement_status,supplier,order_date,arrival_date,install_date,notes')
-          .eq('project_id', pid).order('phase_name').order('sort_order');
-        if (error) throw error;
-        downloadCsv(`明细-${project.name}.csv`,
-          ['阶段', '名称', '空间', '类别', '品牌型号', '规格', '数量', '单位', '单价', '预算', '实际', '差额', '归属', '状态', '商家', '下单日', '到货日', '安装日', '备注'],
-          (data ?? []).map((r) => Object.values(r as Record<string, unknown>)));
-      } else {
-        const { data, error } = await supabase.from('expenses')
-          .select('paid_date,title,category_id,amount,is_adjustment,payment_method,supplier,notes')
-          .eq('project_id', pid).order('paid_date', { ascending: false });
-        if (error) throw error;
-        const cats = await supabase.from('categories').select('id,name');
-        const cmap = new Map((cats.data ?? []).map((c) => [c.id, c.name]));
-        downloadCsv(`支出-${project.name}.csv`,
-          ['日期', '项目', '类别', '金额', '是否增项', '支付方式', '商家', '备注'],
-          (data ?? []).map((r) => [
-            r.paid_date, r.title, cmap.get(r.category_id ?? '') ?? '未分类',
-            r.amount, r.is_adjustment ? '增项' : '', r.payment_method, r.supplier ?? '', r.notes ?? '',
-          ]));
-      }
-      setMsg('CSV 已下载（UTF-8 BOM，Excel 直接打开不乱码）');
+      const exps = expenses ?? [];
+      // 报表要"同一阶段的明细相邻"，而 useMaterials 只按 sort_order 排；
+      // 这里自己按 阶段 -> sort_order 重排，不动 hooks 的查询口径。
+      const mats = [...(materials ?? [])].sort(
+        (a, b) => (a.phase_name ?? '').localeCompare(b.phase_name ?? '', 'zh') || a.sort_order - b.sort_order,
+      );
+      if (!mats.length && !exps.length) { setMsg('当前没有可导出的数据。'); return; }
+
+      const catMap = new Map((categories ?? []).map((c) => [c.id, c.name]));
+      // 支出 -> 明细名：靠 expenses.material_id 反查，这是两张表唯一的关联键
+      const matNameById = new Map(mats.map((m) => [m.id, m.name] as const));
+
+      await buildBudgetExpenseWorkbook({
+        projectName: project.name,
+        budgets: mats.map((m) => ({
+          phase_name: m.phase_name ?? null,
+          category_name: m.category_name ?? null,
+          name: m.name,
+          budget_amount: Number(m.budget_amount ?? 0),
+          actual_amount: Number(m.actual_amount ?? 0),
+        })),
+        expenses: exps.map((r) => ({
+          paid_date: r.paid_date ?? null,
+          title: r.title,
+          category_name: r.category_id ? catMap.get(r.category_id) ?? '未分类' : '未分类',
+          amount: Number(r.amount ?? 0),
+          is_adjustment: !!r.is_adjustment,
+          payment_method: r.payment_method ?? null,
+          supplier: r.supplier ?? null,
+          material_name: r.material_id ? matNameById.get(r.material_id) ?? null : null,
+          notes: r.notes ?? null,
+        })),
+        paymentLabels: PAYMENT_METHOD as unknown as Record<string, string>,
+      });
+      setMsg(`已导出：预算 ${mats.length} 项、支出 ${exps.length} 笔。`);
     } catch (e) { setMsg(friendlyError(e)); }
     finally { setBusy(''); }
   }
@@ -176,13 +203,15 @@ export default function DataPage() {
       <Card>
         <CardHeader title="导出备份" />
         <p className="mb-3 text-xs leading-5 text-stone-500">
-          JSON 是完整数据（换设备、从本地搬到云端时用它）；CSV 是给 Excel 看的清单。
+          JSON 是完整数据（换设备、从本地搬到云端时用它，可以导回）；
+          明细与支出是给 Excel 看的报表，两个 sheet：预算汇总 + 支出流水。
           照片文件本体不在备份里，只保留文件名。
         </p>
         <div className="flex flex-wrap gap-2">
           <Button onClick={exportJson} disabled={!!busy}><Download size={15} />导出 JSON 全量</Button>
-          <Button variant="outline" onClick={() => void exportCsv('materials')} disabled={!!busy}><FileText size={15} />明细 CSV</Button>
-          <Button variant="outline" onClick={() => void exportCsv('expenses')} disabled={!!busy}><FileText size={15} />支出 CSV</Button>
+          <Button variant="outline" onClick={exportReport} disabled={!!busy}>
+            <FileSpreadsheet size={15} />明细与支出
+          </Button>
         </div>
       </Card>
 

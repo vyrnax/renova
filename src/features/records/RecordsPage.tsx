@@ -9,7 +9,7 @@ import { friendlyError } from '@/lib/utils';
 import { today } from '@/lib/dates';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Textarea, Field, Select, Input } from '@/components/ui/input';
+import { DateInput, Field, Select, Textarea } from '@/components/ui/input';
 import { Sheet } from '@/components/ui/sheet';
 import { PageHeader, EmptyState, Skeleton } from '@/components/ui/misc';
 import { SpaceInput } from '@/components/SpaceInput';
@@ -149,7 +149,7 @@ export default function RecordsPage() {
       <Sheet open={open} onOpenChange={setOpen} title="记一笔现场">
         <div className="space-y-4">
           <Field label="日期">
-            <Input type="date" value={form.log_date} onChange={(e) => setForm({ ...form, log_date: e.target.value })} />
+            <DateInput value={form.log_date} onChange={(e) => setForm({ ...form, log_date: e.target.value })} />
           </Field>
           <Field label="相关阶段（选填）">
             <Select value={form.phase_id} onChange={(e) => setForm({ ...form, phase_id: e.target.value })}>

@@ -3,7 +3,7 @@ import { useUpsertMaterial, useDeleteMaterial, useCategories } from '@/hooks/que
 import { PROCUREMENT_TYPE, PROCUREMENT_STATUS } from '@/lib/dict';
 import { friendlyError } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
-import { Input, Field, Select } from '@/components/ui/input';
+import { DateInput, Field, Input, Select } from '@/components/ui/input';
 import { Sheet } from '@/components/ui/sheet';
 import { SpaceInput } from '@/components/SpaceInput';
 import type { MaterialRow, ProcurementType, ProcurementStatus } from '@/types';
@@ -128,7 +128,7 @@ export function MaterialSheet({ open, onOpenChange, pid, phaseId, material }: Pr
             <Input value={form.lead_time} onChange={(e) => setForm({ ...form, lead_time: e.target.value })} placeholder="如：定制 45 天" />
           </Field>
           <Field label="最晚下单日">
-            <Input type="date" value={form.order_deadline} onChange={(e) => setForm({ ...form, order_deadline: e.target.value })} />
+            <DateInput value={form.order_deadline} onChange={(e) => setForm({ ...form, order_deadline: e.target.value })} />
           </Field>
         </div>
         {form.order_deadline && (
@@ -137,9 +137,9 @@ export function MaterialSheet({ open, onOpenChange, pid, phaseId, material }: Pr
 
         <Field label="商家 / 链接"><Input value={form.supplier} onChange={(e) => setForm({ ...form, supplier: e.target.value })} placeholder="店名或购买链接" /></Field>
         <div className="grid grid-cols-3 gap-3">
-          <Field label="下单日"><Input type="date" value={form.order_date} onChange={(e) => setForm({ ...form, order_date: e.target.value })} /></Field>
-          <Field label="到货日"><Input type="date" value={form.arrival_date} onChange={(e) => setForm({ ...form, arrival_date: e.target.value })} /></Field>
-          <Field label="安装日"><Input type="date" value={form.install_date} onChange={(e) => setForm({ ...form, install_date: e.target.value })} /></Field>
+          <Field label="下单日"><DateInput value={form.order_date} onChange={(e) => setForm({ ...form, order_date: e.target.value })} /></Field>
+          <Field label="到货日"><DateInput value={form.arrival_date} onChange={(e) => setForm({ ...form, arrival_date: e.target.value })} /></Field>
+          <Field label="安装日"><DateInput value={form.install_date} onChange={(e) => setForm({ ...form, install_date: e.target.value })} /></Field>
         </div>
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={form.counts_in_budget} onChange={(e) => setForm({ ...form, counts_in_budget: e.target.checked })} />

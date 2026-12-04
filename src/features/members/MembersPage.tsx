@@ -24,6 +24,13 @@ export default function MembersPage() {
   const [role, setRole] = useState<MemberRole>('editor');
   const [err, setErr] = useState('');
 
+  const myEmail = user?.email?.toLowerCase() ?? '';
+  const ownerEmail = (project.owner_email ?? '').toLowerCase();
+  // 项目所有者由 projects.owner_id 决定，与"我是不是管理员"是两回事：
+  // 被邀请成 admin 的人同样能进这页，此前这里硬编码"我（项目所有者）"，
+  // 于是任何管理员登录都看到"我"是所有者。
+  const iAmOwner = !!ownerEmail && ownerEmail === myEmail;
+
   async function invite() {
     const e = email.trim().toLowerCase();
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) { setErr('邮箱格式不正确'); return; }
@@ -68,7 +75,10 @@ export default function MembersPage() {
                   <Crown size={16} />
                 </span>
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium">我（项目所有者）</p>
+                  <p className="truncate text-sm font-medium">
+                    {iAmOwner ? '我' : (ownerEmail || '项目所有者')}
+                    <span className="ml-1 text-xs font-normal text-slate-400">（项目所有者）</span>
+                  </p>
                   <p className="truncate text-xs text-slate-400">全部权限</p>
                 </div>
               </li>
@@ -78,7 +88,12 @@ export default function MembersPage() {
                     {m.user_email.slice(0, 2).toUpperCase()}
                   </span>
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm">{m.user_email}</p>
+                    <p className="truncate text-sm">
+                      {m.user_email.toLowerCase() === myEmail ? '我' : m.user_email}
+                      {m.user_email.toLowerCase() === myEmail && (
+                        <span className="ml-1 text-xs text-slate-400">（{m.user_email}）</span>
+                      )}
+                    </p>
                     <p className="text-xs text-slate-400">{m.joined_at ? `已加入 ${new Date(m.joined_at).toLocaleDateString('zh-CN')}` : '待注册（用此邮箱注册后自动生效）'}</p>
                   </div>
                   {isAdmin ? (

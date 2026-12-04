@@ -27,14 +27,15 @@ export const mockProject: ProjectRow = {
   id: MOCK_PID, owner_id: 'u1', name: '保利天悦 3-2-1801', address: '高新区天府三街',
   total_budget: 380000, start_date: '2026-10-12', expected_end_date: '2027-01-20',
   status: 'in_progress', progress_mode: 'include_start_day', weight_mode: 'weighted',
+  actual_start_date: '2026-10-15', actual_end_date: null,
   created_at: '', updated_at: '',
-  my_role: 'admin', member_count: 2, total_progress: 46,
+  my_role: 'admin', owner_email: 'mock@renova.dev', member_count: 2, total_progress: 46,
   planned_total: 362000, actual_total: 171800, is_delayed: true,
 };
 
 export const mockProjects: ProjectRow[] = [
   mockProject,
-  { ...mockProject, id: 'p2', name: '父母家旧房翻新', total_progress: 12, actual_total: 23000, total_budget: 120000, is_delayed: false, my_role: 'editor', member_count: 1 },
+  { ...mockProject, id: 'p2', name: '父母家旧房翻新', total_progress: 12, actual_total: 23000, total_budget: 120000, is_delayed: false, my_role: 'editor', owner_email: 'family@example.com', member_count: 1 },
 ];
 
 export const mockPhases: PhaseRow[] = [

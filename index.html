@@ -3,8 +3,27 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#0f172a" />
     <title>Renova · 装修进度管理</title>
+    <meta name="description" content="装修进度、预算与采购清单，打开手机看清一切" />
+
+    <!-- PWA：主题色与 Renova 的墨色一致，状态栏/启动屏才不跳色 -->
+    <meta name="theme-color" content="#1c1917" />
+    <meta name="color-scheme" content="light" />
+    <!-- manifest 链接交给 vite-plugin-pwa 注入，这里不重复写，否则产出两条 link -->
+
+    <!--
+      iOS 单独一套：Safari 不看 manifest 的 display，只认这几个 apple-* 标签；
+      apple-touch-icon 必须是 PNG 且不能带圆角/透明（系统自己裁圆）。
+      apple-mobile-web-app-capable 已废弃但仍要留着，兼容 iOS 16 以下。
+    -->
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="Renova" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <link rel="apple-touch-icon" sizes="152x152" href="/icons/touch-icon-152x152.png" />
+    <link rel="apple-touch-icon" sizes="167x167" href="/icons/touch-icon-167x167.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icons/pwa-192x192.png" />
   </head>
   <body>
     <div id="root"></div>

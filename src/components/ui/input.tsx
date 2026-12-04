@@ -1,5 +1,7 @@
-import { forwardRef } from 'react';
-import type { InputHTMLAttributes, SelectHTMLAttributes, TextareaHTMLAttributes } from 'react';
+import { forwardRef, useRef } from 'react';
+import type {
+  InputHTMLAttributes, MutableRefObject, Ref, SelectHTMLAttributes, TextareaHTMLAttributes,
+} from 'react';
 import { cn } from '@/lib/utils';
 
 /**
@@ -35,6 +37,59 @@ export const Select = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSel
   ),
 );
 Select.displayName = 'Select';
+
+/** 原生日历图标在输入框右侧约 40px 内；点它时浏览器已经自己弹了 */
+const PICKER_ICON_ZONE = 44;
+
+/**
+ * 日期输入：点框内任意位置都弹出选择器。
+ *
+ * 桌面 Chrome/Edge 默认只有右侧那个小日历图标可点，要点中约 20px 宽的区域，
+ * 手机上尤其难按。这里在 click 时调用原生 showPicker()，把整框变成热区。
+ *
+ * 两个坑：
+ * 1. 点击落在原生日历图标上时，浏览器已经弹出选择器，再调一次 showPicker()
+ *    会重复触发（表现是"闪一下又关掉"），所以按 offsetX 把图标区排除掉；
+ * 2. showPicker() 只能在用户手势里调用，且 disabled / 不支持时会抛错，
+ *    因此整体包 try/catch，失败就退回原生行为（点图标仍可用）。
+ */
+export const DateInput = forwardRef<HTMLInputElement, Omit<InputHTMLAttributes<HTMLInputElement>, 'type'>>(
+  ({ className, onClick, ...props }, outerRef) => {
+    const innerRef = useRef<HTMLInputElement | null>(null);
+    return (
+      <Input
+        type="date"
+        className={className}
+        onClick={(e) => {
+          onClick?.(e);
+          const el = innerRef.current;
+          if (!el || el.disabled || el.readOnly) return;
+          if (el.clientWidth - e.nativeEvent.offsetX <= PICKER_ICON_ZONE) return;
+          try {
+            el.showPicker?.();
+          } catch {
+            /* 非用户手势或浏览器不支持：保持原生交互即可 */
+          }
+        }}
+        ref={mergeRefs(innerRef, outerRef)}
+        {...props}
+      />
+    );
+  },
+);
+DateInput.displayName = 'DateInput';
+
+/** 把内部 ref 与外部转发 ref 合成一个 callback ref */
+function mergeRefs(
+  inner: MutableRefObject<HTMLInputElement | null>,
+  outer: Ref<HTMLInputElement>,
+): (node: HTMLInputElement | null) => void {
+  return (node) => {
+    inner.current = node;
+    if (typeof outer === 'function') outer(node);
+    else if (outer) (outer as MutableRefObject<HTMLInputElement | null>).current = node;
+  };
+}
 
 /** 字段容器：HeroUI 的 .label 口径（小字重、弱化色），控件由子元素自带样式 */
 export function Field({ label, children, className }: { label: string; children: React.ReactNode; className?: string }) {

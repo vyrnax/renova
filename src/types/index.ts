@@ -24,6 +24,10 @@ export interface Project {
   total_budget: number;
   start_date: string | null;
   expected_end_date: string | null;
+  /** 实际开工日：真正进场施工，可与预计开工不同 */
+  actual_start_date: string | null;
+  /** 实际完工日：整体验收交付，未交付为空 */
+  actual_end_date: string | null;
   status: ProjectStatus;
   progress_mode: 'include_start_day' | 'exclude_start_day';
   weight_mode: 'weighted' | 'average';
@@ -39,6 +43,8 @@ export interface ProjectRow extends Project {
   planned_total: number;
   actual_total: number;
   is_delayed: boolean;
+  /** 项目所有者邮箱：成员页据此标识所有者，不能假设就是当前用户 */
+  owner_email: string | null;
 }
 
 export interface ProjectMember {
