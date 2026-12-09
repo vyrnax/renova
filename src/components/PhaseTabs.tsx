@@ -17,7 +17,11 @@ export function PhaseChrome({ pid, phId, tab }: { pid: string; phId: string; tab
   return (
     <div className="sticky -top-4 z-20 -mx-4 mb-4 bg-canvas/90 px-4 pb-0 pt-4 backdrop-blur md:-mx-8 md:px-8">
       <div className="mb-2.5 flex items-center gap-1.5">
-        <button className="-ml-1 rounded-lg p-1.5 text-stone-500 hover:bg-stone-200/70" onClick={() => nav(-1)}><ChevronLeft size={19} /></button>
+        {/* 固定回阶段列表，不用 nav(-1)：
+            从 A 阶段切到 B 阶段是一次 push，nav(-1) 会退回 A 而不是列表，
+            用户按"返回"却看到另一个阶段，很反直觉。 */}
+        <button className="-ml-1 rounded-lg p-1.5 text-stone-500 hover:bg-stone-200/70"
+          onClick={() => nav(`/p/${pid}/phases`)}><ChevronLeft size={19} /></button>
         <h1 className="truncate text-[17px] font-bold tracking-tight">{current?.name ?? '阶段'}</h1>
         {current && (
           <span className="ml-auto shrink-0 text-sm font-semibold tabular-nums text-stone-500">{current.progress}%</span>
@@ -25,17 +29,23 @@ export function PhaseChrome({ pid, phId, tab }: { pid: string; phId: string; tab
       </div>
       {phases && phases.length > 1 && (
         <div className="no-scrollbar mb-2.5 flex gap-1.5 overflow-x-auto">
-          {phases.map((p) => (
+          {[...phases].sort((a, b) => Number(b.is_active) - Number(a.is_active) || a.sort_order - b.sort_order).map((p) => (
             <button key={p.id}
               className={cn('shrink-0 rounded-lg px-2.5 py-1 text-xs transition-all',
-                p.id === phId
-                  ? 'bg-stone-900 font-semibold text-white'
-                  : p.is_delayed
-                    ? 'bg-red-50 text-red-600 hover:bg-red-100'
-                    : 'bg-white text-stone-500 ring-1 ring-stone-200 hover:text-stone-800')}
+                !p.is_active
+                  ? 'bg-stone-100 text-stone-400 ring-1 ring-stone-200 line-through'
+                  : p.id === phId
+                    ? 'bg-stone-900 font-semibold text-white'
+                    : p.is_delayed
+                      ? 'bg-red-50 text-red-600 hover:bg-red-100'
+                      : 'bg-white text-stone-500 ring-1 ring-stone-200 hover:text-stone-800')}
               onClick={() => nav(`/p/${pid}/phases/${p.id}?tab=${tab}`)}>
               {p.name}
-              <span className={cn('ml-1 tabular-nums', p.id === phId ? 'text-stone-300' : 'opacity-50')}>{p.progress}%</span>
+              {/* 停用阶段不显示百分比：它已经退出总进度，
+                  这里再挂个"100%"只会让人拿它去对总进度而对不上 */}
+              {p.is_active && (
+                <span className={cn('ml-1 tabular-nums', p.id === phId ? 'text-stone-300' : 'opacity-50')}>{p.progress}%</span>
+              )}
             </button>
           ))}
         </div>

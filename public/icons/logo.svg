@@ -7,20 +7,20 @@
         <path d="M782.4 439.5
              A280 280 0 1 1 584.5 241.6"
               fill="none"
-              stroke="#0A1F33"
+              stroke="#1C1917"
               stroke-width="64"
               stroke-linecap="round"/>
 
         <!-- Roof / renovation mark -->
         <path d="M330 610 L512 420 L694 610"
               fill="none"
-              stroke="#0A1F33"
+              stroke="#1C1917"
               stroke-width="64"
               stroke-linecap="round"
               stroke-linejoin="round"/>
 
         <!-- Progress node -->
-        <circle cx="710" cy="314" r="34" fill="#FF6A2B"/>
+        <circle cx="710" cy="314" r="34" fill="#B9863B"/>
     </g>
 
     <!-- Wordmark -->
@@ -29,5 +29,5 @@
           font-size="64"
           font-weight="600"
           letter-spacing="-2.5"
-          fill="#0A1F33">renova</text>
+          fill="#1C1917">renova</text>
 </svg>

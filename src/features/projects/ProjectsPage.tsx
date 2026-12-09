@@ -33,8 +33,8 @@ export default function ProjectsPage() {
         total_budget: form.total_budget ? Number(form.total_budget) : 0,
         start_date: form.start_date || undefined,
         expected_end_date: form.expected_end_date || undefined,
-        // 新项目默认套用全部系统模板，一键生成标准阶段
-        template_ids: ALL_SYSTEM_TEMPLATES,
+        // 新项目默认不带阶段：有人只装厨卫、有人跳过拆改，一上来塞满 7 个
+        // 反而要挨个删或关。创建后到「阶段」页点 + 从模板挑需要的即可。
       });
       setCurrent(pid);
       nav(`/p/${pid}`);
@@ -54,7 +54,7 @@ export default function ProjectsPage() {
       {isLoading ? (
         <div className="space-y-3">{[0, 1].map((i) => <Skeleton key={i} className="h-28" />)}</div>
       ) : !projects?.length ? (
-        <EmptyState icon={<Home size={40} />} title="还没有装修项目" hint="创建一个项目，系统会自动生成标准装修阶段"
+        <EmptyState icon={<Home size={40} />} title="还没有装修项目" hint="创建一个项目，再到「阶段」里挑选需要的施工阶段"
           action={<Button onClick={() => setOpen(true)} className="mt-2">新建项目</Button>} />
       ) : (
         <div className="grid gap-3 sm:grid-cols-2">
@@ -89,7 +89,7 @@ export default function ProjectsPage() {
             <Field label="预计开工"><DateInput value={form.start_date} onChange={(e) => setForm({ ...form, start_date: e.target.value })} /></Field>
             <Field label="预计完工"><DateInput value={form.expected_end_date} onChange={(e) => setForm({ ...form, expected_end_date: e.target.value })} /></Field>
           </div>
-          <p className="text-xs text-slate-400">将自动生成 7 个标准阶段（拆改/水电/泥瓦/木工/油漆/安装/收尾），创建后可自由调整。</p>
+          <p className="text-xs text-slate-400">创建后不会预置阶段——到「阶段」页点 + 从模板挑需要的即可，用不上的阶段不用删。</p>
           {err && <p className="text-sm text-red-500">{err}</p>}
           <Button type="submit" className="w-full" size="lg" disabled={create.isPending}>{create.isPending ? '创建中…' : '创建项目'}</Button>
         </form>
@@ -97,11 +97,3 @@ export default function ProjectsPage() {
     </div>
   );
 }
-
-/** 系统模板固定 id（与 seed.sql 一致） */
-const ALL_SYSTEM_TEMPLATES = [
-  'a0000000-0000-4000-8000-000000000001', 'a0000000-0000-4000-8000-000000000002',
-  'a0000000-0000-4000-8000-000000000003', 'a0000000-0000-4000-8000-000000000004',
-  'a0000000-0000-4000-8000-000000000005', 'a0000000-0000-4000-8000-000000000006',
-  'a0000000-0000-4000-8000-000000000007',
-];

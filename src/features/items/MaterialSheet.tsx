@@ -21,7 +21,7 @@ const EMPTY = {
   unit_price: '', budget_amount: '', procurement_type: 'pending' as ProcurementType,
   procurement_status: 'to_select' as ProcurementStatus, supplier: '', supplier_url: '',
   order_date: '', arrival_date: '', install_date: '', counts_in_budget: true, notes: '',
-  space: '', lead_time: '', order_deadline: '',
+  space: '', lead_time: '', order_deadline: '', is_active: true,
 };
 
 /** 明细编辑抽屉：新建/编辑合一；预算金额默认 = 数量 × 单价，可手动覆盖 */
@@ -47,7 +47,7 @@ export function MaterialSheet({ open, onOpenChange, pid, phaseId, material }: Pr
       order_date: material.order_date ?? '', arrival_date: material.arrival_date ?? '', install_date: material.install_date ?? '',
       counts_in_budget: material.counts_in_budget, notes: material.notes ?? '',
       space: material.space ?? '', lead_time: material.lead_time ?? '',
-      order_deadline: material.order_deadline ?? '',
+      order_deadline: material.order_deadline ?? '', is_active: material.is_active,
     } : { ...EMPTY });
   }, [open, material]);
 
@@ -70,6 +70,7 @@ export function MaterialSheet({ open, onOpenChange, pid, phaseId, material }: Pr
         supplier: form.supplier || null, supplier_url: form.supplier_url || null,
         order_date: form.order_date || null, arrival_date: form.arrival_date || null, install_date: form.install_date || null,
         counts_in_budget: form.counts_in_budget, notes: form.notes || null,
+        is_active: form.is_active,
         sort_order: material?.sort_order ?? 0,
       } as never);
       onOpenChange(false);
@@ -141,10 +142,22 @@ export function MaterialSheet({ open, onOpenChange, pid, phaseId, material }: Pr
           <Field label="到货日"><DateInput value={form.arrival_date} onChange={(e) => setForm({ ...form, arrival_date: e.target.value })} /></Field>
           <Field label="安装日"><DateInput value={form.install_date} onChange={(e) => setForm({ ...form, install_date: e.target.value })} /></Field>
         </div>
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={form.counts_in_budget} onChange={(e) => setForm({ ...form, counts_in_budget: e.target.checked })} />
-          计入预算（甲供/赠品可取消勾选）
-        </label>
+        <div className="grid grid-cols-2 gap-3">
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={form.counts_in_budget} onChange={(e) => setForm({ ...form, counts_in_budget: e.target.checked })} />
+            计入预算（甲供/赠品可取消勾选）
+          </label>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={form.is_active} onChange={(e) => setForm({ ...form, is_active: e.target.checked })} />
+            启用（不买就先关掉）
+          </label>
+        </div>
+        {!form.is_active && (
+          <p className="-mt-2 text-xs leading-5 text-slate-400">
+            停用后这条不进预算、待办、风险与超支判定，随时可以再打开；
+            已经付过的钱仍会保留在总支出里。
+          </p>
+        )}
         <Field label="备注"><Input value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></Field>
 
         {material && Number(material.actual_amount) > 0 && (

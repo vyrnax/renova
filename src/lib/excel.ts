@@ -30,6 +30,7 @@ export const MATERIAL_COLUMNS = [
   { key: 'arrival_date', label: '到货日', required: false, type: 'date', width: 12, hint: '选填。格式 2026-11-25' },
   { key: 'install_date', label: '安装日', required: false, type: 'date', width: 12, hint: '选填。格式 2026-11-25' },
   { key: 'counts_in_budget', label: '计入预算', required: false, type: 'enum', width: 11, hint: '选填。是/否，默认是' },
+  { key: 'is_active', label: '启用', required: false, type: 'enum', width: 8, hint: '选填。是/否，默认是。填「否」= 这条暂时不买，不进任何统计' },
   { key: 'notes', label: '备注', required: false, type: 'text', width: 24, hint: '选填' },
 ] as const;
 
@@ -272,6 +273,7 @@ async function materialsWorkbookBuffer(ctx: TemplateCtx): Promise<ArrayBuffer> {
     procurement_type: Object.keys(PROCUREMENT_TYPE_LABELS),
     procurement_status: Object.keys(PROCUREMENT_STATUS_LABELS),
     counts_in_budget: ['是', '否'],
+    is_active: ['是', '否'],
   };
 
   // exceljs 运行时支持按范围添加数据验证（写盘时自动压缩相邻同规则区间），
@@ -343,13 +345,13 @@ async function materialsWorkbookBuffer(ctx: TemplateCtx): Promise<ArrayBuffer> {
         labelOf(PROCUREMENT_STATUS_LABELS, m.procurement_status), m.supplier ?? '', m.lead_time ?? '',
         excelDate(m.order_deadline), excelDate(m.order_date), excelDate(m.arrival_date),
         excelDate(m.install_date), m.counts_in_budget ? '是' : '否',
-        m.notes ?? '',
+        m.is_active ? '是' : '否', m.notes ?? '',
       ]);
     }
   } else {
     // 示例行：让用户一眼看懂格式，导入时会被"示例"字样识别并跳过
     ws.addRow(['拆改改造', '入户门定制', '玄关', '主材', 'TATA 白橡', '2100×900', 1, '樘', 2380, 2380,
-      '自购', '已选', '红星美凯龙', '定制45天', new Date('2026-11-25T00:00:00Z'), '', '', '', '是', '示例行，导入前请删除']);
+      '自购', '已选', '红星美凯龙', '定制45天', new Date('2026-11-25T00:00:00Z'), '', '', '', '是', '是', '示例行，导入前请删除']);
     const demo = ws.getRow(2);
     demo.eachCell((cell) => { cell.font = { color: { argb: 'FFA8A29E' }, italic: true }; });
   }
@@ -494,6 +496,9 @@ export async function parseMaterialsWorkbook(
     const cb = raw('counts_in_budget');
     if (cb && !(cb in BOOL_LABELS)) errors.push('计入预算只能填 是 或 否');
 
+    const act = raw('is_active');
+    if (act && !(act in BOOL_LABELS)) errors.push('启用只能填 是 或 否');
+
     rows.push({
       line: rowNumber,
       errors,
@@ -512,6 +517,8 @@ export async function parseMaterialsWorkbook(
         order_deadline: dates.order_deadline, order_date: dates.order_date,
         arrival_date: dates.arrival_date, install_date: dates.install_date,
         counts_in_budget: cb ? BOOL_LABELS[cb] : true,
+        // 模板/旧文件没有这一列时按"启用"处理，保证老文件仍能导入
+        is_active: act ? BOOL_LABELS[act] : true,
         notes: raw('notes') || null,
       },
     });

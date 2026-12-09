@@ -2,7 +2,7 @@
     <title>renova app icon</title>
 
     <!-- iOS app icon background: keep square, system applies corner radius -->
-    <rect width="1024" height="1024" fill="#0A1F33"/>
+    <rect width="1024" height="1024" fill="#1C1917"/>
 
     <!-- Progress ring with opening at upper-right -->
     <path d="M782.4 439.5
@@ -21,5 +21,5 @@
           stroke-linejoin="round"/>
 
     <!-- Progress node -->
-    <circle cx="710" cy="314" r="34" fill="#FF6A2B"/>
+    <circle cx="710" cy="314" r="34" fill="#B9863B"/>
 </svg>

@@ -16,7 +16,10 @@ export default defineConfig({
       // autoUpdate：发布后用户下次打开自动接管新版本，不需要手动点"更新"。
       // 装修期间用户是反复打开同一个地址，prompt 式提示只会被忽略掉。
       registerType: 'autoUpdate',
-      includeAssets: ['icons/apple-touch-icon.png', 'icons/touch-icon-152x152.png', 'icons/touch-icon-167x167.png'],
+      includeAssets: [
+        'icons/app-icon.svg', 'icons/logo.svg',
+        'icons/apple-touch-icon.png', 'icons/touch-icon-152x152.png', 'icons/touch-icon-167x167.png',
+      ],
       manifest: {
         name: 'Renova · 装修进度管理',
         short_name: 'Renova',
@@ -29,10 +32,13 @@ export default defineConfig({
         orientation: 'portrait',
         background_color: '#f7f6f4',
         theme_color: '#1c1917',
+        // 矢量优先：SVG 在任意 DPI 都清晰，Chrome/Edge/Firefox 均支持；
+        // PNG 必须同时保留 —— iOS 的 apple-touch-icon 不认 SVG，
+        // Android 的 maskable 也要位图才不会被裁掉边缘。
         icons: [
+          { src: 'icons/app-icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' },
           { src: 'icons/pwa-192x192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
           { src: 'icons/pwa-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
-          // maskable：Android/部分启动器会自己裁圆，图标已按安全区往里收
           { src: 'icons/maskable-icon-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
       },

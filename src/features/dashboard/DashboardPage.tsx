@@ -31,8 +31,11 @@ export default function DashboardPage() {
   // 可用余额按"已承诺"扣：下单未付的钱已经退不掉了，不能当没发生
   const remaining = budget - Math.max(committed, spent);
   const usedPct = budget > 0 ? Math.min(100, (Math.max(committed, spent) / budget) * 100) : 0;
-  const current = data.phases.find((p) => p.status === 'in_progress') ?? data.phases.find((p) => p.status !== 'completed');
-  const delayed = data.phases.filter((p) => p.is_delayed).length;
+  // 「当前阶段」只认启用的：暂停的阶段不算在做，不该占住首屏标题位
+  const activePhases = data.phases.filter((p) => p.is_active);
+  const current = activePhases.find((p) => p.status === 'in_progress') ?? activePhases.find((p) => p.status !== 'completed');
+  const delayed = activePhases.filter((p) => p.is_delayed).length;
+  const pausedPhases = data.phases.length - activePhases.length;
   const overCats = b.by_category.filter((c) => (c.usage_rate ?? 0) > 100).length;
   const reworks = data.todos.filter((x) => x.kind === 'rework').length;
 
@@ -71,6 +74,12 @@ export default function DashboardPage() {
                 ，占已支出 {spent > 0 ? ((adjustment / spent) * 100).toFixed(0) : '-'}%
               </p>
             )}
+            {pausedPhases > 0 && (
+              <p className="mt-2 text-xs text-stone-400">
+                另有 {pausedPhases} 个阶段已停用，不计入总进度与预算
+                <Link className="ml-1.5 text-primary-600" to={`/p/${pid}/phases`}>去查看</Link>
+              </p>
+            )}
             {data.project.expected_end_date && (
               <p className="mt-3 text-xs text-stone-400">
                 合同预计完工 {data.project.expected_end_date}
@@ -85,20 +94,29 @@ export default function DashboardPage() {
       <Card className="min-w-0 p-5 lg:col-span-7">
         <CardHeader title={<span className="flex items-center gap-1.5">阶段进度{delayed > 0 && <span className="rounded bg-red-50 px-1.5 py-0.5 text-[11px] font-normal text-red-600">{delayed} 个延期</span>}</span>} extra={<Link className="flex items-center gap-0.5 text-xs text-stone-400 hover:text-stone-800" to={`/p/${pid}/phases`}>全部<ArrowUpRight size={12} /></Link>} />
         <div className="space-y-3.5">
-          {data.phases.map((p) => (
+          {[...data.phases]
+            // 与阶段页同一排序口径：启用在前、停用的沉底，
+            // 否则这里"水电改造 100%"排在上面，读者会拿它去对总进度 50% 而对不上
+            .sort((a, b) => Number(b.is_active) - Number(a.is_active) || a.sort_order - b.sort_order)
+            .map((p) => (
             <button key={p.id} className="group block w-full text-left" onClick={() => nav(`/p/${pid}/phases/${p.id}`)}>
               <div className="mb-1.5 flex items-baseline justify-between gap-2">
                 <span className="flex min-w-0 items-baseline gap-2">
-                  <span className="truncate text-[13px] font-medium text-stone-800 group-hover:text-primary-700">{p.name}</span>
-                  {p.is_delayed && <Badge code="delayed" text={`超期 ${p.days_left !== null ? -p.days_left : '?'} 天`} />}
-                  {p.status === 'paused' && <Badge code="paused" text="暂停" />}
+                  <span className={cn('truncate text-[13px] font-medium group-hover:text-primary-700',
+                    p.is_active ? 'text-stone-800' : 'text-stone-400')}>{p.name}</span>
+                  {p.is_active
+                    ? <>{p.is_delayed && <Badge code="delayed" text={`超期 ${p.days_left !== null ? -p.days_left : '?'} 天`} />}
+                        {p.status === 'paused' && <Badge code="paused" text="暂停" />}</>
+                    : <span className="shrink-0 rounded bg-stone-200 px-1.5 py-0.5 text-[10px] text-stone-500">已停用</span>}
                 </span>
-                <span className="shrink-0 text-xs tabular-nums text-stone-400">{p.progress}%</span>
+                <span className="shrink-0 text-xs tabular-nums text-stone-400">{p.is_active ? `${p.progress}%` : '—'}</span>
               </div>
-              <ProgressBar value={p.progress} tone={p.is_delayed ? 'bg-red-400' : p.progress >= 100 ? 'bg-teal-600' : undefined} />
+              {p.is_active
+                ? <ProgressBar value={p.progress} tone={p.is_delayed ? 'bg-red-400' : p.progress >= 100 ? 'bg-teal-600' : undefined} />
+                : <div className="h-1 w-full rounded-full bg-stone-100" />}
             </button>
           ))}
-          {!data.phases.length && <p className="py-6 text-center text-sm text-stone-400">还没有阶段，先去项目设置套用模板</p>}
+          {!data.phases.length && <p className="py-6 text-center text-sm text-stone-400">还没有阶段，去「阶段」页点 + 从模板添加</p>}
         </div>
       </Card>
 

@@ -70,6 +70,8 @@ export interface Phase {
   progress_source: 'auto' | 'manual';
   manual_progress: number | null;
   sort_order: number;
+  /** 启用开关：关闭后不参与进度/预算/待办/风险统计，数据保留、随时可再开启 */
+  is_active: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -143,6 +145,8 @@ export interface Material {
   lead_time: string | null;
   /** 最晚下单日：过了仍未下单即影响工期 */
   order_deadline: string | null;
+  /** 启用开关：关闭后不参与任何统计；所属阶段关闭时同样不参与 */
+  is_active: boolean;
   notes: string | null;
   sort_order: number;
   created_at: string;
@@ -160,6 +164,10 @@ export interface MaterialRow extends Material {
   /** 所属品类的选购要点，选中类别后在抽屉里就地显示 */
   category_guidance: string | null;
   phase_name: string;
+  /** 所属阶段是否启用：阶段关掉时明细跟着灰，前端要能区分是谁关的 */
+  phase_is_active: boolean;
+  /** 视图算好的「参与统计」= is_active && phase_is_active */
+  counts: boolean;
 }
 
 export interface Expense {
@@ -241,12 +249,23 @@ export interface CostRow {
 
 /** get_dashboard RPC 返回结构 */
 export interface DashboardData {
-  project: { id: string; name: string; status: ProjectStatus; progress_mode: string; weight_mode: string; expected_end_date: string | null };
-  total: { total: number; mode: string; phase_count: number };
+  project: {
+    id: string; name: string; status: ProjectStatus; progress_mode: string; weight_mode: string;
+    start_date: string | null; expected_end_date: string | null;
+    actual_start_date: string | null; actual_end_date: string | null;
+  };
+  total: {
+    total: number; mode: string;
+    /** 只数启用的阶段 */
+    phase_count: number;
+    /** 暂停中的阶段数：仪表盘要解释"总进度为什么和阶段数对不上" */
+    inactive_phase_count: number;
+  };
   phases: Array<{
     id: string; name: string; status: PhaseStatus; progress: number; weight: number;
     sort_order: number; is_delayed: boolean; days_left: number | null;
     planned_end_date: string | null; self_purchase_pending_count: number; acceptance_pending_count: number;
+    is_active: boolean;
   }>;
   budget: {
     total_budget: number; planned: number; actual: number;
