@@ -247,6 +247,37 @@ export interface CostRow {
   usage_rate: number | null;
 }
 
+/** v_phase_costs：按阶段的预算与实际（planned 只算启用，actual 全量） */
+export interface PhaseCostRow {
+  phase_id: string | null;
+  phase_name: string;
+  sort_order: number;
+  /** null = 未关联阶段的支出桶 */
+  is_active: boolean | null;
+  planned: number;
+  actual: number;
+  adjustment: number;
+  diff: number;
+  usage_rate: number | null;
+}
+
+/** phase_schedule(project_id)：阶段排期，甘特图与断档/交叉提示的数据源 */
+export interface ScheduleRow {
+  phase_id: string;
+  phase_name: string;
+  sort_order: number;
+  status: PhaseStatus;
+  is_active: boolean;
+  progress: number;
+  /** 取值优先级：实际开工 > 计划开工 > 上一阶段顺延 > 项目开工日 */
+  start_date: string | null;
+  end_date: string | null;
+  duration_days: number | null;
+  start_source: 'actual' | 'planned' | 'derived' | 'project' | 'none';
+  /** 与上一阶段的衔接：正数=断档天数，负数=交叉天数，0=紧挨 */
+  gap_days: number | null;
+}
+
 /** get_dashboard RPC 返回结构 */
 export interface DashboardData {
   project: {
@@ -266,6 +297,8 @@ export interface DashboardData {
     sort_order: number; is_delayed: boolean; days_left: number | null;
     planned_end_date: string | null; self_purchase_pending_count: number; acceptance_pending_count: number;
     is_active: boolean;
+    /** 0016 起返回：当前阶段卡要分开讲预计与实际开工 */
+    planned_start_date: string | null; actual_start_date: string | null;
   }>;
   budget: {
     total_budget: number; planned: number; actual: number;
@@ -274,7 +307,11 @@ export interface DashboardData {
     committed: number;
     /** 全项目增项合计 */
     adjustment: number;
+    /** 阶段维度的预算/实际（仪表盘「分类 / 阶段」切换与当前阶段卡使用） */
+    by_phase: PhaseCostRow[];
   };
+  /** phase_schedule RPC 的排期行：甘特图数据源 */
+  schedule: ScheduleRow[];
   todos: Array<{ kind: string; id: string; phase_id: string; phase_name: string; title: string; type?: string; procurement_status?: string; space?: string | null; fail_note?: string | null }>;
   risks: Array<{ kind: string; level: string; title: string; detail: string; phase_id?: string; category_id?: string; material_id?: string }>;
   activities: Array<{ id: string; summary: string; created_at: string; actor_name: string }>;

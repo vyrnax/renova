@@ -42,7 +42,7 @@ export const mockPhases: PhaseRow[] = [
   { id: 'ph1', project_id: MOCK_PID, name: '拆改改造', description: null, scope: null, status: 'completed', planned_start_date: '2026-10-12', actual_start_date: '2026-10-12', planned_duration_days: 7, weight: 5, progress_source: 'auto', manual_progress: null, sort_order: 1, is_active: true, created_at: '', updated_at: '', progress: 100, planned_end_date: '2026-10-18', is_delayed: false, days_left: -43, self_purchase_pending_count: 0, acceptance_pending_count: 0 },
   { id: 'ph2', project_id: MOCK_PID, name: '水电改造', description: null, scope: null, status: 'completed', planned_start_date: '2026-10-19', actual_start_date: '2026-10-19', planned_duration_days: 15, weight: 20, progress_source: 'auto', manual_progress: null, sort_order: 2, is_active: true, created_at: '', updated_at: '', progress: 100, planned_end_date: '2026-11-02', is_delayed: false, days_left: -28, self_purchase_pending_count: 1, acceptance_pending_count: 0 },
   { id: 'ph3', project_id: MOCK_PID, name: '泥瓦工程', description: null, scope: null, status: 'in_progress', planned_start_date: '2026-11-03', actual_start_date: '2026-11-05', planned_duration_days: 25, weight: 20, progress_source: 'auto', manual_progress: null, sort_order: 3, is_active: true, created_at: '', updated_at: '', progress: 64, planned_end_date: '2026-11-29', is_delayed: false, days_left: -2, self_purchase_pending_count: 3, acceptance_pending_count: 2 },
-  { id: 'ph4', project_id: MOCK_PID, name: '木工工程', description: null, scope: null, status: 'in_progress', planned_start_date: '2026-11-25', actual_start_date: '2026-11-28', planned_duration_days: 15, weight: 15, progress_source: 'auto', manual_progress: null, sort_order: 4, is_active: true, created_at: '', updated_at: '', progress: 27, planned_end_date: '2026-12-12', is_delayed: true, days_left: 11, self_purchase_pending_count: 2, acceptance_pending_count: 1 },
+  { id: 'ph4', project_id: MOCK_PID, name: '木工工程', description: null, scope: null, status: 'in_progress', planned_start_date: '2026-11-25', actual_start_date: '2026-11-28', planned_duration_days: 15, weight: 15, progress_source: 'auto', manual_progress: null, sort_order: 4, is_active: true, created_at: '', updated_at: '', progress: 27, planned_end_date: '2026-12-12', is_delayed: true, days_left: -11, self_purchase_pending_count: 2, acceptance_pending_count: 1 },
   { id: 'ph5', project_id: MOCK_PID, name: '油漆工程', description: null, scope: null, status: 'not_started', planned_start_date: '2026-12-15', actual_start_date: null, planned_duration_days: 15, weight: 15, progress_source: 'auto', manual_progress: null, sort_order: 5, is_active: true, created_at: '', updated_at: '', progress: 0, planned_end_date: '2026-12-29', is_delayed: false, days_left: 28, self_purchase_pending_count: 1, acceptance_pending_count: 0 },
   { id: 'ph6', project_id: MOCK_PID, name: '主材安装', description: null, scope: null, status: 'not_started', planned_start_date: '2026-12-30', actual_start_date: null, planned_duration_days: 15, weight: 20, progress_source: 'auto', manual_progress: null, sort_order: 6, is_active: true, created_at: '', updated_at: '', progress: 0, planned_end_date: '2027-01-13', is_delayed: false, days_left: 43, self_purchase_pending_count: 4, acceptance_pending_count: 0 },
   { id: 'ph7', project_id: MOCK_PID, name: '收尾验收', description: null, scope: null, status: 'not_started', planned_start_date: null, actual_start_date: null, planned_duration_days: 7, weight: 5, progress_source: 'auto', manual_progress: null, sort_order: 7, is_active: true, created_at: '', updated_at: '', progress: 0, planned_end_date: null, is_delayed: false, days_left: null, self_purchase_pending_count: 0, acceptance_pending_count: 0 },
@@ -76,7 +76,7 @@ export const mockChecklist: ChecklistItem[] = [
 export const mockDashboard: DashboardData = {
   project: { id: MOCK_PID, name: mockProject.name, status: 'in_progress', progress_mode: 'include_start_day', weight_mode: 'weighted', start_date: mockProject.start_date, expected_end_date: '2027-01-20', actual_start_date: '2026-10-15', actual_end_date: null },
   total: { total: 46, mode: 'weighted', phase_count: 7, inactive_phase_count: 0 },
-  phases: mockPhases.map((p) => ({ id: p.id, name: p.name, status: p.status, progress: p.progress, weight: p.weight, sort_order: p.sort_order, is_active: p.is_active, is_delayed: p.is_delayed, days_left: p.days_left, planned_end_date: p.planned_end_date, self_purchase_pending_count: p.self_purchase_pending_count, acceptance_pending_count: p.acceptance_pending_count })),
+  phases: mockPhases.map((p) => ({ id: p.id, name: p.name, status: p.status, progress: p.progress, weight: p.weight, sort_order: p.sort_order, is_active: p.is_active, is_delayed: p.is_delayed, days_left: p.days_left, planned_end_date: p.planned_end_date, self_purchase_pending_count: p.self_purchase_pending_count, acceptance_pending_count: p.acceptance_pending_count, planned_start_date: p.planned_start_date, actual_start_date: p.actual_start_date })),
   budget: {
     total_budget: 380000, planned: 362000, actual: 171800, committed: 148000, adjustment: 2400,
     by_category: [
@@ -87,7 +87,25 @@ export const mockDashboard: DashboardData = {
       { category_id: 'c7', category_name: '设计费', planned: 24000, actual: 24000, adjustment: 0, diff: 0, usage_rate: 100 },
       { category_id: 'c8', category_name: '家电', planned: 45000, actual: 0, adjustment: 0, diff: 45000, usage_rate: 0 },
     ],
+    by_phase: [
+      { phase_id: 'ph1', phase_name: '拆改改造', sort_order: 1, is_active: true, planned: 18000, actual: 17600, adjustment: 0, diff: 400, usage_rate: 97.8 },
+      { phase_id: 'ph2', phase_name: '水电改造', sort_order: 2, is_active: true, planned: 68000, actual: 66400, adjustment: 0, diff: 1600, usage_rate: 97.6 },
+      { phase_id: 'ph3', phase_name: '泥瓦工程', sort_order: 3, is_active: true, planned: 95000, actual: 43800, adjustment: 0, diff: 51200, usage_rate: 46.1 },
+      { phase_id: 'ph4', phase_name: '木工工程', sort_order: 4, is_active: true, planned: 72000, actual: 12000, adjustment: 2400, diff: 60000, usage_rate: 16.7 },
+      { phase_id: 'ph5', phase_name: '油漆工程', sort_order: 5, is_active: true, planned: 38000, actual: 0, adjustment: 0, diff: 38000, usage_rate: 0 },
+      { phase_id: 'ph6', phase_name: '主材安装', sort_order: 6, is_active: true, planned: 55000, actual: 32000, adjustment: 0, diff: 23000, usage_rate: 58.2 },
+      { phase_id: 'ph7', phase_name: '收尾验收', sort_order: 7, is_active: true, planned: 16000, actual: 0, adjustment: 0, diff: 16000, usage_rate: 0 },
+    ],
   },
+  schedule: [
+    { phase_id: 'ph1', phase_name: '拆改改造', sort_order: 1, status: 'completed', is_active: true, progress: 100, start_date: '2026-10-12', end_date: '2026-10-18', duration_days: 7, start_source: 'actual', gap_days: null },
+    { phase_id: 'ph2', phase_name: '水电改造', sort_order: 2, status: 'completed', is_active: true, progress: 100, start_date: '2026-10-19', end_date: '2026-11-02', duration_days: 15, start_source: 'actual', gap_days: 0 },
+    { phase_id: 'ph3', phase_name: '泥瓦工程', sort_order: 3, status: 'in_progress', is_active: true, progress: 64, start_date: '2026-11-05', end_date: '2026-11-29', duration_days: 25, start_source: 'actual', gap_days: 2 },
+    { phase_id: 'ph4', phase_name: '木工工程', sort_order: 4, status: 'in_progress', is_active: true, progress: 27, start_date: '2026-11-28', end_date: '2026-12-12', duration_days: 15, start_source: 'actual', gap_days: -1 },
+    { phase_id: 'ph5', phase_name: '油漆工程', sort_order: 5, status: 'not_started', is_active: true, progress: 0, start_date: '2026-12-15', end_date: '2026-12-29', duration_days: 15, start_source: 'planned', gap_days: 2 },
+    { phase_id: 'ph6', phase_name: '主材安装', sort_order: 6, status: 'not_started', is_active: true, progress: 0, start_date: '2026-12-30', end_date: '2027-01-13', duration_days: 15, start_source: 'planned', gap_days: 0 },
+    { phase_id: 'ph7', phase_name: '收尾验收', sort_order: 7, status: 'not_started', is_active: true, progress: 0, start_date: '2027-01-14', end_date: '2027-01-20', duration_days: 7, start_source: 'derived', gap_days: 0 },
+  ],
   risks: [
     { kind: 'delayed_phase', level: 'high', title: '木工工程', detail: '计划完工 2026-12-12，已超期 11 天', phase_id: 'ph4' },
     { kind: 'over_budget', level: 'high', title: '拆改清运', detail: '实际 ¥8,600 已超预算 ¥9,000 的 95%', category_id: 'c6' },
