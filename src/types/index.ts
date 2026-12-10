@@ -65,6 +65,8 @@ export interface Phase {
   status: PhaseStatus;
   planned_start_date: string | null;
   actual_start_date: string | null;
+  /** 实际完工日：进入已完成时由触发器自动记当天，离开已完成时清空 */
+  actual_end_date: string | null;
   planned_duration_days: number | null;
   weight: number;
   progress_source: 'auto' | 'manual';
@@ -82,6 +84,8 @@ export interface PhaseRow extends Phase {
   planned_end_date: string | null;
   is_delayed: boolean;
   days_left: number | null;
+  /** 实际工期（天）：已完成 = 完工-开工+1（含首尾）；未完成为 null */
+  actual_duration_days: number | null;
   self_purchase_pending_count: number;
   acceptance_pending_count: number;
 }

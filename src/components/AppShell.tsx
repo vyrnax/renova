@@ -4,7 +4,9 @@ import {
   LayoutDashboard, Layers, ClipboardList, Wallet, PieChart, Settings, Users,
   LogOut, ChevronsUpDown, Check, Camera, Database,
 } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useAuth, signOut } from '@/hooks/useAuth';
+import { PullToRefresh } from '@/components/PullToRefresh';
 import { useProjects } from '@/hooks/queries';
 import { useAppStore } from '@/hooks/useAppStore';
 import { cn } from '@/lib/utils';
@@ -32,6 +34,7 @@ export function AppShell() {
   const { pid = '' } = useParams();
   const nav = useNavigate();
   const { user } = useAuth();
+  const qc = useQueryClient();
   const { data: projects, isLoading } = useProjects();
   const setCurrent = useAppStore((s) => s.setCurrentProject);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -87,11 +90,15 @@ export function AppShell() {
             <ChevronsUpDown size={13} className="text-stone-400" />
           </button>
         </div>
-        <div className="page-shell pt-2 pb-6 md:pt-8 md:pb-10">
-          <Suspense fallback={<ContentSkeleton />}>
-            <Outlet context={{ project } satisfies { project: ProjectRow }} />
-          </Suspense>
-        </div>
+        {/* 需求18：移动端下拉刷新——把当前用户的全部查询标脏，
+            staleTime 0 下标脏即重发请求；桌面端组件不拦截触摸，无副作用 */}
+        <PullToRefresh onRefresh={() => qc.invalidateQueries()}>
+          <div className="page-shell pt-2 pb-6 md:pt-8 md:pb-10">
+            <Suspense fallback={<ContentSkeleton />}>
+              <Outlet context={{ project } satisfies { project: ProjectRow }} />
+            </Suspense>
+          </div>
+        </PullToRefresh>
       </main>
 
       {/* 移动底部导航：墨色胶囊浮起 */}

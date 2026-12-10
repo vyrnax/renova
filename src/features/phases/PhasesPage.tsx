@@ -1,16 +1,14 @@
 import { useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Plus, Trash2, Pencil } from 'lucide-react';
+import { Plus, Trash2 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { usePhases, useUpsertPhase, useDeletePhase, useAllTemplates, useInvalidate } from '@/hooks/queries';
 import { Card } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Input, Field } from '@/components/ui/input';
 import { Sheet } from '@/components/ui/sheet';
+import { PhaseStatusSelect } from '@/components/PhaseStatusSelect';
 import { ProgressBar, PageHeader, EmptyState, Skeleton } from '@/components/ui/misc';
 import { humanDate, fmtDate } from '@/lib/dates';
-import { label, PHASE_STATUS } from '@/lib/dict';
 import { friendlyError, cn } from '@/lib/utils';
 import type { PhaseRow } from '@/types';
 
@@ -34,8 +32,6 @@ export default function PhasesPage() {
   const del = useDeletePhase();
   const inv = useInvalidate();
   const [picking, setPicking] = useState(false);
-  const [editing, setEditing] = useState<PhaseRow | null>(null);
-  const [form, setForm] = useState({ name: '', planned_duration_days: '', weight: '' });
   const [err, setErr] = useState('');
 
   const ordered = useMemo(
@@ -64,21 +60,6 @@ export default function PhasesPage() {
     } catch (e) { setErr(friendlyError(e)); }
   }
 
-  async function save() {
-    if (!form.name.trim()) { setErr('请填写阶段名称'); return; }
-    setErr('');
-    try {
-      if (editing) {
-        await upsert.mutateAsync({
-          id: editing.id, project_id: pid, name: form.name.trim(),
-          planned_duration_days: form.planned_duration_days ? Number(form.planned_duration_days) : null,
-          weight: form.weight ? Number(form.weight) : editing.weight,
-        });
-      }
-      setEditing(null);
-    } catch (e) { setErr(friendlyError(e)); }
-  }
-
   return (
     <div>
       <PageHeader
@@ -95,55 +76,54 @@ export default function PhasesPage() {
         <div className="space-y-3">
           {ordered.map((p) => (
             <Card key={p.id}
-              className={cn('transition-shadow', p.is_active && 'cursor-pointer hover:shadow-md',
+              onClick={() => nav(`/p/${pid}/phases/${p.id}`)}
+              className={cn('cursor-pointer transition-shadow hover:shadow-md',
                 !p.is_active && 'bg-surface-secondary/60')}>
-              {/* 标题行：整行可点进详情；开关放最右，拇指好够 */}
-              <div className="flex items-center gap-2">
-                <button className="min-w-0 flex-1 text-left" onClick={() => nav(`/p/${pid}/phases/${p.id}`)}>
+              {/* 布局铁律（需求21）：左侧只放信息，右侧只放操作。
+                  整卡可点进入详情（需求22），操作控件用 stopPropagation 各自拦截。 */}
+              <div className="flex items-start gap-3">
+                {/* 左：信息 */}
+                <div className="min-w-0 flex-1">
                   <div className="flex min-w-0 items-center gap-2">
                     <span className={cn('truncate font-semibold', !p.is_active && 'text-slate-400')}>{p.name}</span>
-                    {p.is_active
-                      ? <Badge code={p.is_delayed ? 'delayed' : p.status} text={p.is_delayed ? '延期' : label(PHASE_STATUS, p.status)} />
-                      : <span className="shrink-0 rounded-full bg-slate-200 px-2 py-0.5 text-[10px] text-slate-500">已停用</span>}
+                    {!p.is_active && <span className="shrink-0 rounded-full bg-slate-200 px-2 py-0.5 text-[10px] text-slate-500">已停用</span>}
                   </div>
-                </button>
-                <span className="shrink-0 text-sm text-slate-500 tabular-nums">{p.is_active ? `${p.progress}%` : '—'}</span>
-                <SwitchPhase active={p.is_active} busy={upsert.isPending} onToggle={() => void toggle(p)} />
-              </div>
-
-              {/* 关闭的阶段只留标题：日期/工期/待办这些数字已经不参与统计，摊开只会误导 */}
-              {p.is_active && (
-                <>
-                  <div className="mt-2"><ProgressBar value={p.progress} tone={p.is_delayed ? 'bg-red-400' : undefined} /></div>
-                  <div className="mt-2 text-xs text-slate-400">
-                    {p.actual_start_date ? `实际开工 ${fmtDate(p.actual_start_date)}` : p.planned_start_date ? `计划 ${fmtDate(p.planned_start_date)}` : '未定开工日'}
-                    {p.planned_duration_days && <> · 工期 {p.planned_duration_days} 天</>}
-                    {p.planned_end_date && <> · 完工约 {humanDate(p.planned_end_date)}</>}
-                  </div>
-                  {(p.self_purchase_pending_count > 0 || p.acceptance_pending_count > 0) && (
-                    <div className="mt-2 flex gap-2 text-[11px]">
-                      {p.self_purchase_pending_count > 0 && <span className="rounded-full bg-primary-50 px-2 py-0.5 text-primary-700">采购待办 {p.self_purchase_pending_count}</span>}
-                      {p.acceptance_pending_count > 0 && <span className="rounded-full bg-teal-50 px-2 py-0.5 text-teal-700">验收未完成 {p.acceptance_pending_count}</span>}
-                    </div>
+                  {p.is_active && (
+                    <>
+                      <div className="mt-2"><ProgressBar value={p.progress} tone={p.is_delayed ? 'bg-red-400' : undefined} /></div>
+                      <div className="mt-2 text-xs text-slate-400">
+                        {p.actual_start_date ? `实际开工 ${fmtDate(p.actual_start_date)}` : p.planned_start_date ? `计划 ${fmtDate(p.planned_start_date)}` : '未定开工日'}
+                        {p.planned_duration_days && <> · 工期 {p.planned_duration_days} 天</>}
+                        {/* 实际工期只在完成后出现（需求23，自动生成不可改） */}
+                        {p.actual_duration_days !== null && <> · 实际 {p.actual_duration_days} 天</>}
+                        {p.planned_end_date && p.status !== 'completed' && <> · 完工约 {humanDate(p.planned_end_date)}</>}
+                        {p.status === 'completed' && p.actual_end_date && <> · 完工 {fmtDate(p.actual_end_date)}</>}
+                      </div>
+                      {(p.self_purchase_pending_count > 0 || p.acceptance_pending_count > 0) && (
+                        <div className="mt-2 flex gap-2 text-[11px]">
+                          {p.self_purchase_pending_count > 0 && <span className="rounded-full bg-primary-50 px-2 py-0.5 text-primary-700">采购待办 {p.self_purchase_pending_count}</span>}
+                          {p.acceptance_pending_count > 0 && <span className="rounded-full bg-teal-50 px-2 py-0.5 text-teal-700">验收未完成 {p.acceptance_pending_count}</span>}
+                        </div>
+                      )}
+                    </>
                   )}
-                </>
-              )}
+                </div>
 
-              {/* 操作区：编辑与删除并排，都是图标按钮，位置和开关一样靠右，好点也好认 */}
-              <div className="mt-2 flex items-center justify-end gap-1 border-t border-slate-100 pt-2">
-                <button className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
-                  title="编辑基础信息"
-                  onClick={() => { setEditing(p); setErr(''); setForm({ name: p.name, planned_duration_days: String(p.planned_duration_days ?? ''), weight: String(p.weight) }); }}>
-                  <Pencil size={13} />编辑
-                </button>
-                <button className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-slate-400 transition-colors hover:bg-red-50 hover:text-red-500"
-                  title="删除阶段"
-                  onClick={() => {
-                    if (!confirm(`删除阶段「${p.name}」？其明细、支出关联、图纸将一并删除`)) return;
-                    void del.mutateAsync({ id: p.id, projectId: pid });
-                  }}>
-                  <Trash2 size={13} />删除
-                </button>
+                {/* 右：操作列，纵向排开（进度数字 / 状态流转 / 开关 / 删除） */}
+                <div className="flex shrink-0 flex-col items-end gap-2">
+                  <span className="text-sm font-semibold text-slate-600 tabular-nums">{p.is_active ? `${p.progress}%` : '—'}</span>
+                  {p.is_active && <PhaseStatusSelect phase={p} />}
+                  <SwitchPhase active={p.is_active} busy={upsert.isPending} onToggle={() => void toggle(p)} />
+                  <button className="inline-flex items-center gap-1 rounded-lg px-1.5 py-1 text-[11px] text-slate-300 transition-colors hover:bg-red-50 hover:text-red-500"
+                    title="删除阶段"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (!confirm(`删除阶段「${p.name}」？其明细、支出关联、图纸将一并删除`)) return;
+                      void del.mutateAsync({ id: p.id, projectId: pid });
+                    }}>
+                    <Trash2 size={13} />删除
+                  </button>
+                </div>
               </div>
             </Card>
           ))}
@@ -177,17 +157,6 @@ export default function PhasesPage() {
         </div>
       </Sheet>
 
-      <Sheet open={!!editing} onOpenChange={(v) => !v && setEditing(null)} title="编辑阶段">
-        <div className="space-y-4">
-          <Field label="阶段名称"><Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="预计工期（天）"><Input type="number" min={1} value={form.planned_duration_days} onChange={(e) => setForm({ ...form, planned_duration_days: e.target.value })} /></Field>
-            <Field label="权重（占总进度）"><Input type="number" min={0} value={form.weight} onChange={(e) => setForm({ ...form, weight: e.target.value })} /></Field>
-          </div>
-          <p className="text-xs leading-5 text-slate-400">权重决定这个阶段在总进度里占多大比重。停用的阶段不计入总进度、预算和待办。</p>
-          <Button className="w-full" onClick={save} disabled={upsert.isPending}>保存</Button>
-        </div>
-      </Sheet>
     </div>
   );
 }

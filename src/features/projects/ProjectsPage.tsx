@@ -1,4 +1,6 @@
 import { useState, type FormEvent } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { PullToRefresh } from '@/components/PullToRefresh';
 import { useNavigate } from 'react-router-dom';
 import { Plus, Home, LogOut, FileStack } from 'lucide-react';
 import { useProjects, useCreateProject } from '@/hooks/queries';
@@ -15,6 +17,7 @@ import { label, PROJECT_STATUS } from '@/lib/dict';
 
 /** 项目列表：全部我可见的项目（自己创建 + 被邀请），支持新建 */
 export default function ProjectsPage() {
+  const qc = useQueryClient();
   const { data: projects, isLoading } = useProjects();
   const nav = useNavigate();
   const setCurrent = useAppStore((s) => s.setCurrentProject);
@@ -42,6 +45,7 @@ export default function ProjectsPage() {
   }
 
   return (
+    <PullToRefresh onRefresh={() => qc.invalidateQueries()}>
     <div className="page-shell max-w-3xl py-6">
       <PageHeader title="我的装修项目" extra={
         <div className="flex gap-2">
@@ -95,5 +99,6 @@ export default function ProjectsPage() {
         </form>
       </Sheet>
     </div>
+    </PullToRefresh>
   );
 }

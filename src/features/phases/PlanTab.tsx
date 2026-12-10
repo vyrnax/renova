@@ -13,6 +13,7 @@ import { CHECKLIST_TYPE, PHASE_STATUS, label } from '@/lib/dict';
 import { fmtDate } from '@/lib/dates';
 import { friendlyError, cn } from '@/lib/utils';
 import { SpaceInput } from '@/components/SpaceInput';
+import { PhaseStatusSelect } from '@/components/PhaseStatusSelect';
 
 /**
  * 清单分组。验收项走"未验 / 通过 / 不合格待整改"三态闭环，
@@ -113,31 +114,47 @@ export default function PlanTab({ pid, phId }: { pid: string; phId: string }) {
         <ProgressBar value={phase.progress} tone={phase.is_delayed ? 'bg-red-400' : undefined} />
         {canEdit && (
           <div className="mt-3 grid grid-cols-2 gap-2 text-sm">
+            {/* 需求19：阶段总览的「编辑基础信息」收编到这里，名称/工期/权重都在方案页改 */}
+            <Field label="阶段名称" className="col-span-2">
+              <Input defaultValue={phase.name} onBlur={(e) => {
+                const v = e.target.value.trim();
+                if (v && v !== phase.name) void patch({ name: v });
+              }} />
+            </Field>
             <Field label="状态">
-              <Select value={phase.status} onChange={(e) => void patch({ status: e.target.value })}>
-                {Object.entries(PHASE_STATUS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-              </Select>
+              {/* 需求20：改「进行中/已完成」缺实际开工日时先弹框补日期，一起保存 */}
+              <PhaseStatusSelect phase={phase} />
             </Field>
             <Field label="实际开工日期">
               <DateInput value={phase.actual_start_date ?? ''} onChange={(e) => void patch({ actual_start_date: e.target.value || null })} />
+            </Field>
+            <Field label="计划开工日期">
+              <DateInput value={phase.planned_start_date ?? ''} onChange={(e) => void patch({ planned_start_date: e.target.value || null })} />
             </Field>
             <Field label="预计工期（天）">
               <Input type="number" min={1} value={phase.planned_duration_days ?? ''}
                 onChange={(e) => void patch({ planned_duration_days: e.target.value ? Number(e.target.value) : null })} />
             </Field>
-            <Field label="手动进度（%）">
-              <div className="flex gap-1">
-                <Input type="number" min={0} max={100} className="flex-1"
-                  value={phase.progress_source === 'manual' ? (phase.manual_progress ?? 0) : ''}
-                  placeholder={phase.progress_source === 'auto' ? `自动 ${phase.progress}%` : ''}
-                  onFocus={() => { if (phase.progress_source !== 'manual') void patch({ progress_source: 'manual', manual_progress: phase.progress }); }}
-                  onChange={(e) => void patch({ progress_source: 'manual', manual_progress: Number(e.target.value) })} />
-                {phase.progress_source === 'manual' && (
-                  <Button size="sm" variant="outline" onClick={() => void patch({ progress_source: 'auto' })}>自动</Button>
-                )}
-              </div>
+            <Field label="权重（占总进度）">
+              <Input type="number" min={0} defaultValue={String(phase.weight)} onBlur={(e) => {
+                const v = e.target.value === '' ? null : Number(e.target.value);
+                if (v !== null && v !== phase.weight) void patch({ weight: v });
+              }} />
             </Field>
+            {phase.status === 'completed' && (
+              <Field label="实际完工日期">
+                {/* 标记完成时自动记当天；补录场景可以在这里修正，工期跟着重算 */}
+                <DateInput value={phase.actual_end_date ?? ''} onChange={(e) => void patch({ actual_end_date: e.target.value || null })} />
+              </Field>
+            )}
           </div>
+        )}
+        {/* 需求23：实际工期自动生成、不可手动修改（含首尾，与计划工期同口径） */}
+        {phase.actual_duration_days !== null && (
+          <p className="mt-2 text-xs text-slate-400">
+            实际工期 <b className="font-medium text-slate-600 tabular-nums">{phase.actual_duration_days} 天</b>
+            （由实际开工与完工日期自动计算）
+          </p>
         )}
         {phase.planned_end_date && (
           <p className="mt-2 text-xs text-slate-400">
