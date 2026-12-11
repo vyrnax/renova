@@ -11,6 +11,7 @@ import { PROGRESS_MODE, WEIGHT_MODE, PROJECT_STATUS } from '@/lib/dict';
 import { supabase } from '@/lib/supabase';
 import { friendlyError } from '@/lib/utils';
 import type { ProjectRow } from '@/types';
+import { alertDialog, confirmDialog } from '@/components/ui/dialog';
 
 /** 项目设置（计划书 3.10）：预算/日期/进度口径/模板追加/危险操作 */
 export default function SettingsPage() {
@@ -59,12 +60,12 @@ export default function SettingsPage() {
           actual_start_date: form.actual_start_date || null, actual_end_date: form.actual_end_date || null,
         },
       });
-      alert('已保存');
+      void alertDialog('已保存');
     } catch (e) { setErr(friendlyError(e)); }
   }
 
   async function patch(p: Record<string, unknown>) {
-    try { await update.mutateAsync({ id: pid, patch: p }); } catch (e) { alert(friendlyError(e)); }
+    try { await update.mutateAsync({ id: pid, patch: p }); } catch (e) { void alertDialog(friendlyError(e)); }
   }
 
   return (
@@ -134,8 +135,8 @@ export default function SettingsPage() {
                     try {
                       const { error } = await supabase.rpc('instantiate_templates', { p_project: pid, p_template_ids: [t.id] });
                       if (error) throw error;
-                      alert(`已追加阶段「${t.name}」`);
-                    } catch (e) { alert(friendlyError(e)); }
+                      void alertDialog(`已追加阶段「${t.name}」`);
+                    } catch (e) { void alertDialog(friendlyError(e)); }
                   }}>
                   + {t.name}
                 </button>
@@ -154,9 +155,9 @@ export default function SettingsPage() {
         {isAdmin && (
           <Card className="border-red-100">
             <CardHeader title={<span className="text-red-500">危险操作</span>} />
-            <Button variant="danger" size="sm" disabled={del.isPending} onClick={() => {
-              if (!confirm('删除整个项目？所有阶段、明细、支出、图纸将不可恢复')) return;
-              if (!confirm('再次确认：真的要删除吗？')) return;
+            <Button variant="danger" size="sm" disabled={del.isPending} onClick={async () => {
+              if (!(await confirmDialog('删除整个项目？所有阶段、明细、支出、图纸将不可恢复', { danger: true, title: '确认删除' }))) return;
+              if (!(await confirmDialog('再次确认：真的要删除吗？', { danger: true, title: '确认删除' }))) return;
               void del.mutateAsync(pid).then(() => nav('/projects'));
             }}>删除项目</Button>
           </Card>

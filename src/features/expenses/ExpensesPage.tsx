@@ -10,6 +10,7 @@ import { fmtMoneyExact } from '@/lib/format';
 import { friendlyError } from '@/lib/utils';
 import { PAYMENT_METHOD, label } from '@/lib/dict';
 import type { ProjectRow, Expense } from '@/types';
+import { alertDialog, confirmDialog } from '@/components/ui/dialog';
 
 /** 支出流水（计划书 3.6）：全局台账，按月分组小计，类别/阶段筛选 */
 export default function ExpensesPage() {
@@ -77,9 +78,9 @@ export default function ExpensesPage() {
                     {canEdit && (
                       <span className="flex shrink-0 gap-1 opacity-0 group-hover:opacity-100">
                         <button className="text-slate-300 hover:text-slate-600" onClick={() => setSheet({ open: true, expense: e })}><Pencil size={14} /></button>
-                        <button className="text-slate-300 hover:text-red-400" onClick={() => {
-                          if (!confirm(`删除支出「${e.title}」？`)) return;
-                          void del.mutateAsync({ id: e.id, projectId: pid }).catch((err) => alert(friendlyError(err)));
+                        <button className="text-slate-300 hover:text-red-400" onClick={async () => {
+                          if (!(await confirmDialog(`删除支出「${e.title}」？`, { danger: true, title: '确认删除' }))) return;
+                          void del.mutateAsync({ id: e.id, projectId: pid }).catch((err) => void alertDialog(friendlyError(err)));
                         }}><Trash2 size={14} /></button>
                       </span>
                     )}

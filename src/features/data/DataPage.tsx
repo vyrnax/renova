@@ -11,6 +11,7 @@ import { Card, CardHeader } from '@/components/ui/card';
 import { MaterialsExcelPanel } from './MaterialsExcel';
 import { Button } from '@/components/ui/button';
 import type { ProjectRow } from '@/types';
+import { confirmDialog } from '@/components/ui/dialog';
 
 /** 备份文件结构 */
 interface Backup {
@@ -154,7 +155,7 @@ export default function DataPage() {
       const b = JSON.parse(await file.text()) as Backup;
       if (b.app !== 'renova') throw new Error('这不是 Renova 导出的备份文件');
       const srcName = String(b.project.name ?? '导入项目');
-      if (!confirm(`将「${srcName}」作为新项目导入到你名下（不改动任何现有项目）。继续？`)) return;
+      if (!(await confirmDialog(`将「${srcName}」作为新项目导入到你名下（不改动任何现有项目）。继续？`, { danger: true, title: '确认删除' }))) return;
 
       // 系统类别全局共享可直接复用；项目自建类别不在备份里，置空避免外键失败
       const { data: sysCats } = await supabase.from('categories').select('id').is('project_id', null);

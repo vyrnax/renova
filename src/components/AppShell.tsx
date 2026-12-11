@@ -7,6 +7,7 @@ import {
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuth, signOut } from '@/hooks/useAuth';
 import { PullToRefresh } from '@/components/PullToRefresh';
+import { useProjectSyncGate } from '@/hooks/useProjectSync';
 import { useProjects } from '@/hooks/queries';
 import { useAppStore } from '@/hooks/useAppStore';
 import { cn } from '@/lib/utils';
@@ -39,6 +40,11 @@ export function AppShell() {
   const setCurrent = useAppStore((s) => s.setCurrentProject);
   const [moreOpen, setMoreOpen] = useState(false);
   const project = projects?.find((p) => p.id === pid);
+
+  // 需求26：进入项目先同步延期状态。必须放在任何早退 return 之前——hook 顺序不能变。
+  // 同步完成前不渲染内容区（子组件不挂载、不发查询），免得先缓存一份「进行中」、
+  // 一秒后跳成「延期」，看着像数据自己在动。
+  const synced = useProjectSyncGate(pid);
 
   useEffect(() => {
     if (isLoading) return;
@@ -93,11 +99,13 @@ export function AppShell() {
         {/* 需求18：移动端下拉刷新——把当前用户的全部查询标脏，
             staleTime 0 下标脏即重发请求；桌面端组件不拦截触摸，无副作用 */}
         <PullToRefresh onRefresh={() => qc.invalidateQueries()}>
+          {!synced ? <div className="page-shell pt-2 pb-6 md:pt-8 md:pb-10"><ContentSkeleton /></div> : (
           <div className="page-shell pt-2 pb-6 md:pt-8 md:pb-10">
             <Suspense fallback={<ContentSkeleton />}>
               <Outlet context={{ project } satisfies { project: ProjectRow }} />
             </Suspense>
           </div>
+          )}
         </PullToRefresh>
       </main>
 

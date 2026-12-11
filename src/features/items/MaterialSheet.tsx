@@ -4,9 +4,10 @@ import { PROCUREMENT_TYPE, PROCUREMENT_STATUS } from '@/lib/dict';
 import { friendlyError } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { DateInput, Field, Input, Select } from '@/components/ui/input';
-import { Sheet } from '@/components/ui/sheet';
+import { Dialog } from '@/components/ui/dialog';
 import { SpaceInput } from '@/components/SpaceInput';
 import type { MaterialRow, ProcurementType, ProcurementStatus } from '@/types';
+import { confirmDialog } from '@/components/ui/dialog';
 
 interface Props {
   open: boolean;
@@ -78,7 +79,7 @@ export function MaterialSheet({ open, onOpenChange, pid, phaseId, material }: Pr
   }
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange} title={material ? '编辑明细' : '添加明细'}>
+    <Dialog open={open} onOpenChange={onOpenChange} title={material ? '编辑明细' : '添加明细'}>
       <div className="space-y-4">
         <Field label="名称"><Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="如：客厅地砖 800×800" autoFocus /></Field>
         <div className="grid grid-cols-2 gap-3">
@@ -170,14 +171,14 @@ export function MaterialSheet({ open, onOpenChange, pid, phaseId, material }: Pr
         {err && <p className="text-sm text-red-500">{err}</p>}
         <div className="flex gap-2">
           {material && (
-            <Button variant="danger" onClick={() => {
-              if (!confirm('删除该明细？关联支出流水会保留但解除关联')) return;
+            <Button variant="danger" onClick={async () => {
+              if (!(await confirmDialog('删除该明细？关联支出流水会保留但解除关联', { danger: true, title: '确认删除' }))) return;
               void del.mutateAsync({ id: material.id, projectId: pid }).then(() => onOpenChange(false));
             }}>删除</Button>
           )}
           <Button className="flex-1" onClick={save} disabled={upsert.isPending}>{upsert.isPending ? '保存中…' : '保存'}</Button>
         </div>
       </div>
-    </Sheet>
+    </Dialog>
   );
 }

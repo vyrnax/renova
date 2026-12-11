@@ -10,6 +10,7 @@ import { PageHeader, Skeleton } from '@/components/ui/misc';
 import { MEMBER_ROLE, label } from '@/lib/dict';
 import { friendlyError } from '@/lib/utils';
 import type { ProjectRow, MemberRole } from '@/types';
+import { confirmDialog } from '@/components/ui/dialog';
 
 /** 成员与权限（计划书 3.9）：邮箱添加、角色调整、移除；仅 admin 可操作 */
 export default function MembersPage() {
@@ -102,8 +103,8 @@ export default function MembersPage() {
                         onChange={(e) => void upsert.mutateAsync({ id: m.id, project_id: pid, role: e.target.value })}>
                         {Object.entries(MEMBER_ROLE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                       </Select>
-                      <button className="text-slate-300 hover:text-red-400" onClick={() => {
-                        if (!confirm(`移除成员 ${m.user_email}？`)) return;
+                      <button className="text-slate-300 hover:text-red-400" onClick={async () => {
+                        if (!(await confirmDialog(`移除成员 ${m.user_email}？`, { danger: true, title: '确认删除' }))) return;
                         void remove.mutateAsync({ id: m.id, projectId: pid });
                       }}><Trash2 size={15} /></button>
                     </div>

@@ -2,6 +2,7 @@ import { lazy, Suspense, type ReactNode } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
 import { AppShell } from '@/components/AppShell';
+import { DialogHost } from '@/components/ui/dialog';
 
 const LoginPage = lazy(() => import('@/features/auth/LoginPage'));
 const RegisterPage = lazy(() => import('@/features/auth/RegisterPage'));
@@ -37,6 +38,8 @@ function RequireAuth({ children }: { children: ReactNode }) {
 export function Router() {
   return (
     <Suspense fallback={<Loading />}>
+      {/* 全局确认/提示弹窗宿主：替代浏览器系统弹窗（需求24） */}
+      <DialogHost />
       <Routes>
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />

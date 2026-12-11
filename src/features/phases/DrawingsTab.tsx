@@ -13,6 +13,7 @@ import { Select, Field } from '@/components/ui/input';
 import { EmptyState, Skeleton } from '@/components/ui/misc';
 import { FILE_TYPE, label, type FileType } from '@/lib/dict';
 import type { ProjectRow, ProjectFile } from '@/types';
+import { alertDialog, confirmDialog } from '@/components/ui/dialog';
 
 /** 拉签名 URL 并缓存（1 小时有效，取 50 分钟提前刷新） */
 function useSignedUrls(files: ProjectFile[] | undefined) {
@@ -64,7 +65,7 @@ export default function DrawingsTab({ pid, phId }: { pid: string; phId: string }
           uploaded_by: (await supabase.auth.getUser()).data.user?.id,
         });
         if (e2) throw e2;
-      } catch (e) { alert(friendlyError(e)); }
+      } catch (e) { void alertDialog(friendlyError(e)); }
     }
     setProgress('');
     if (inputRef.current) inputRef.current.value = '';
@@ -117,7 +118,7 @@ export default function DrawingsTab({ pid, phId }: { pid: string; phId: string }
                 <span className="absolute bottom-1 right-1 rounded bg-black/40 px-1 text-[10px] text-white">{fmtBytes(f.size_bytes)}</span>
                 {canEdit && (
                   <button className="absolute right-1 top-1 hidden rounded-full bg-black/40 p-1 text-white group-hover:block"
-                    onClick={() => { if (confirm(`删除「${f.file_name}」？`)) void delFile.mutateAsync({ id: f.id, projectId: pid, storagePath: f.storage_path }); }}>
+                    onClick={async () => { if (await confirmDialog(`删除「${f.file_name}」？`, { danger: true, title: '确认删除' })) void delFile.mutateAsync({ id: f.id, projectId: pid, storagePath: f.storage_path }); }}>
                     <X size={12} />
                   </button>
                 )}

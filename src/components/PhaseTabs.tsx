@@ -51,7 +51,9 @@ export function PhaseChrome({ pid, phId, tab }: { pid: string; phId: string; tab
         </div>
       )}
       <div className="flex gap-5 border-b border-stone-200">
-        {([['plan', '方案'], ['drawings', '图纸'], ['items', '明细']] as const).map(([k, t]) => (
+        {/* 需求27：图纸挪到最后。方案(怎么做) -> 明细(买什么) 是施工中的主线，
+            图纸是参考资料，放最后不挡主流程 */}
+        {([['plan', '方案'], ['items', '明细'], ['drawings', '图纸']] as const).map(([k, t]) => (
           <button key={k}
             className={cn('relative -mb-px pb-2.5 pt-1 text-[13px] tracking-wide',
               tab === k ? 'font-semibold text-stone-900' : 'text-stone-400 hover:text-stone-600')}

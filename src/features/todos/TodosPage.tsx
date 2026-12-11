@@ -8,6 +8,7 @@ import { PageHeader, EmptyState, Skeleton } from '@/components/ui/misc';
 import { label, PROCUREMENT_STATUS } from '@/lib/dict';
 import { friendlyError } from '@/lib/utils';
 import type { ProjectRow } from '@/types';
+import { alertDialog } from '@/components/ui/dialog';
 
 /** 待办中心（计划书 3.8）：验收/前置 + 自购未下单 + 归属待定，点击直达定位 */
 export default function TodosPage() {
@@ -44,7 +45,7 @@ export default function TodosPage() {
                       disabled={!canEdit}
                       onClick={async () => {
                         try { await upsert.mutateAsync({ id: t.id, project_id: pid, phase_id: t.phase_id, status: 'done' }); }
-                        catch (e) { alert(friendlyError(e)); }
+                        catch (e) { void alertDialog(friendlyError(e)); }
                       }}>
                       完成
                     </button>
@@ -71,7 +72,7 @@ export default function TodosPage() {
                       <button className="h-5 w-5 shrink-0 rounded-full border border-slate-300 hover:border-emerald-500"
                         onClick={async () => {
                           try { await upsert.mutateAsync({ id: t.id, project_id: pid, phase_id: t.phase_id, status: 'done' }); }
-                          catch (e) { alert(friendlyError(e)); }
+                          catch (e) { void alertDialog(friendlyError(e)); }
                         }} />
                     ) : <span className="h-5 w-5 shrink-0" />}
                     <button className="min-w-0 flex-1 text-left text-sm" onClick={() => go(t.phase_id, 'plan')}>

@@ -144,7 +144,6 @@ export default function DashboardPage() {
               <div className="flex min-w-0 items-baseline gap-2">
                 <Link className="truncate text-base font-semibold hover:text-primary-600" to={`/p/${pid}/phases/${current.id}`}>{current.name}</Link>
                 {current.is_delayed && <Badge code="delayed" text={`超期 ${current.days_left !== null && current.days_left < 0 ? -current.days_left : '?'} 天`} />}
-                {current.status === 'paused' && <Badge code="paused" text="暂停" />}
               </div>
               <span className="shrink-0 text-sm font-bold tabular-nums">{current.progress}%</span>
             </div>

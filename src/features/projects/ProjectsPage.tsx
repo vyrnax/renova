@@ -11,7 +11,7 @@ import { friendlyError } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { DateInput, Field, Input } from '@/components/ui/input';
 import { Card } from '@/components/ui/card';
-import { Sheet } from '@/components/ui/sheet';
+import { Dialog } from '@/components/ui/dialog';
 import { ProgressBar, EmptyState, PageHeader, Skeleton } from '@/components/ui/misc';
 import { label, PROJECT_STATUS } from '@/lib/dict';
 
@@ -84,7 +84,7 @@ export default function ProjectsPage() {
         </div>
       )}
 
-      <Sheet open={open} onOpenChange={setOpen} title="新建装修项目">
+      <Dialog open={open} onOpenChange={setOpen} title="新建装修项目">
         <form className="space-y-4" onSubmit={onSubmit}>
           <Field label="项目名称"><Input required placeholder="如：XX小区 3-2-1801" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
           <Field label="地址（选填）"><Input value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} /></Field>
@@ -97,7 +97,7 @@ export default function ProjectsPage() {
           {err && <p className="text-sm text-red-500">{err}</p>}
           <Button type="submit" className="w-full" size="lg" disabled={create.isPending}>{create.isPending ? '创建中…' : '创建项目'}</Button>
         </form>
-      </Sheet>
+      </Dialog>
     </div>
     </PullToRefresh>
   );

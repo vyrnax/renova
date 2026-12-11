@@ -6,7 +6,7 @@ import { usePhases, useCategories, useMaterials, useInvalidate } from '@/hooks/q
 import { buildMaterialsWorkbook, parseMaterialsWorkbook, type ParsedRow, type ParseResult } from '@/lib/excel';
 import { Card, CardHeader } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Sheet } from '@/components/ui/sheet';
+import { Dialog } from '@/components/ui/dialog';
 import { friendlyError } from '@/lib/utils';
 import type { ProjectRow } from '@/types';
 
@@ -134,7 +134,7 @@ export function MaterialsExcelPanel({ pid, project }: Props) {
         </div>
       </Card>
 
-      <Sheet open={!!preview} onOpenChange={(v) => !v && setPreview(null)} title="导入预览">
+      <Dialog open={!!preview} onOpenChange={(v) => !v && setPreview(null)} title="导入预览">
         {preview && (
           <div className="space-y-4">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
@@ -182,7 +182,7 @@ export function MaterialsExcelPanel({ pid, project }: Props) {
             </div>
           </div>
         )}
-      </Sheet>
+      </Dialog>
 
       {msg && <p className="rounded-lg bg-stone-100 px-3 py-2 text-xs leading-5 text-stone-600">{msg}</p>}
     </>

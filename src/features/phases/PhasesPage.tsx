@@ -1,16 +1,17 @@
 import { useMemo, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useOutletContext } from 'react-router-dom';
 import { Plus, Trash2 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { usePhases, useUpsertPhase, useDeletePhase, useAllTemplates, useInvalidate } from '@/hooks/queries';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Sheet } from '@/components/ui/sheet';
+import { Dialog } from '@/components/ui/dialog';
 import { PhaseStatusSelect } from '@/components/PhaseStatusSelect';
 import { ProgressBar, PageHeader, EmptyState, Skeleton } from '@/components/ui/misc';
 import { humanDate, fmtDate } from '@/lib/dates';
 import { friendlyError, cn } from '@/lib/utils';
-import type { PhaseRow } from '@/types';
+import type { PhaseRow, ProjectRow } from '@/types';
+import { confirmDialog } from '@/components/ui/dialog';
 
 /**
  * 阶段总览。
@@ -25,6 +26,7 @@ import type { PhaseRow } from '@/types';
  */
 export default function PhasesPage() {
   const { pid = '' } = useParams();
+  const { project } = useOutletContext<{ project: ProjectRow }>();
   const nav = useNavigate();
   const { data: phases, isLoading } = usePhases(pid || null);
   const { data: templates } = useAllTemplates();
@@ -112,13 +114,13 @@ export default function PhasesPage() {
                 {/* 右：操作列，纵向排开（进度数字 / 状态流转 / 开关 / 删除） */}
                 <div className="flex shrink-0 flex-col items-end gap-2">
                   <span className="text-sm font-semibold text-slate-600 tabular-nums">{p.is_active ? `${p.progress}%` : '—'}</span>
-                  {p.is_active && <PhaseStatusSelect phase={p} />}
+                  {p.is_active && <PhaseStatusSelect phase={p} project={project} />}
                   <SwitchPhase active={p.is_active} busy={upsert.isPending} onToggle={() => void toggle(p)} />
                   <button className="inline-flex items-center gap-1 rounded-lg px-1.5 py-1 text-[11px] text-slate-300 transition-colors hover:bg-red-50 hover:text-red-500"
                     title="删除阶段"
-                    onClick={(e) => {
+                    onClick={async (e) => {
                       e.stopPropagation();
-                      if (!confirm(`删除阶段「${p.name}」？其明细、支出关联、图纸将一并删除`)) return;
+                      if (!(await confirmDialog(`删除阶段「${p.name}」？其明细、支出关联、图纸将一并删除`, { danger: true, title: '确认删除' }))) return;
                       void del.mutateAsync({ id: p.id, projectId: pid });
                     }}>
                     <Trash2 size={13} />删除
@@ -131,7 +133,7 @@ export default function PhasesPage() {
       )}
 
       {/* 新增 = 选模板 */}
-      <Sheet open={picking} onOpenChange={setPicking} title="选择阶段模板">
+      <Dialog open={picking} onOpenChange={setPicking} title="选择阶段模板">
         <div className="space-y-2">
           <p className="mb-3 text-xs leading-5 text-slate-500">
             阶段从模板生成，自带的工期、权重和验收项会一并带过来。
@@ -155,7 +157,7 @@ export default function PhasesPage() {
             );
           })}
         </div>
-      </Sheet>
+      </Dialog>
 
     </div>
   );

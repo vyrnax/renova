@@ -10,10 +10,11 @@ import { today } from '@/lib/dates';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { DateInput, Field, Select, Textarea } from '@/components/ui/input';
-import { Sheet } from '@/components/ui/sheet';
+import { Dialog } from '@/components/ui/dialog';
 import { PageHeader, EmptyState, Skeleton } from '@/components/ui/misc';
 import { SpaceInput } from '@/components/SpaceInput';
 import type { ProjectRow, SiteLog, ProjectFile } from '@/types';
+import { alertDialog, confirmDialog } from '@/components/ui/dialog';
 
 /** 某条现场记录名下的照片 */
 function useLogPhotos(pid: string | null) {
@@ -71,7 +72,7 @@ export default function RecordsPage() {
         const ext = (c.name.split('.').pop() ?? 'jpg').toLowerCase();
         const path = `${pid}/${form.phase_id || 'general'}/log/${crypto.randomUUID()}.${ext}`;
         const { error: ue } = await supabase.storage.from('project-files').upload(path, c, { contentType: c.type || 'image/jpeg' });
-        if (ue) { alert(friendlyError(ue)); continue; }
+        if (ue) { void alertDialog(friendlyError(ue)); continue; }
         await supabase.from('project_files').insert({
           project_id: pid, phase_id: form.phase_id || null, site_log_id: created.id,
           file_type: 'site_photo', storage_path: path, file_name: f.name,
@@ -129,8 +130,8 @@ export default function RecordsPage() {
                       {mine.length > 0 && <PhotoRow files={mine} />}
                       {canEdit && (
                         <div className="mt-2 flex justify-end">
-                          <button className="text-xs text-slate-300 hover:text-red-400" onClick={() => {
-                            if (!confirm('删除这条现场记录？附带的照片也会删除')) return;
+                          <button className="text-xs text-slate-300 hover:text-red-400" onClick={async () => {
+                            if (!(await confirmDialog('删除这条现场记录？附带的照片也会删除', { danger: true, title: '确认删除' }))) return;
                             void del.mutateAsync({ id: l.id, projectId: pid });
                           }}>
                             <Trash2 size={12} className="mr-0.5 inline" />删除
@@ -146,7 +147,7 @@ export default function RecordsPage() {
         </div>
       )}
 
-      <Sheet open={open} onOpenChange={setOpen} title="记一笔现场">
+      <Dialog open={open} onOpenChange={setOpen} title="记一笔现场">
         <div className="space-y-4">
           <Field label="日期">
             <DateInput value={form.log_date} onChange={(e) => setForm({ ...form, log_date: e.target.value })} />
@@ -184,7 +185,7 @@ export default function RecordsPage() {
             {busy || '保存记录'}
           </Button>
         </div>
-      </Sheet>
+      </Dialog>
     </div>
   );
 }

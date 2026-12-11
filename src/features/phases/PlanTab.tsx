@@ -6,7 +6,7 @@ import type { ProjectRow, ChecklistItem } from '@/types';
 import { Card, CardHeader } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { DateInput, Field, Input, Select, Textarea } from '@/components/ui/input';
-import { Sheet } from '@/components/ui/sheet';
+import { Dialog } from '@/components/ui/dialog';
 import { Badge } from '@/components/ui/badge';
 import { ProgressBar, EmptyState } from '@/components/ui/misc';
 import { CHECKLIST_TYPE, PHASE_STATUS, label } from '@/lib/dict';
@@ -14,6 +14,7 @@ import { fmtDate } from '@/lib/dates';
 import { friendlyError, cn } from '@/lib/utils';
 import { SpaceInput } from '@/components/SpaceInput';
 import { PhaseStatusSelect } from '@/components/PhaseStatusSelect';
+import { alertDialog, confirmDialog, promptDialog } from '@/components/ui/dialog';
 
 /**
  * 清单分组。验收项走"未验 / 通过 / 不合格待整改"三态闭环，
@@ -52,7 +53,7 @@ export default function PlanTab({ pid, phId }: { pid: string; phId: string }) {
 
   async function patch(p: Record<string, unknown>) {
     try { await upsertPhase.mutateAsync({ id: phId, project_id: pid, ...p }); }
-    catch (e) { alert(friendlyError(e)); }
+    catch (e) { void alertDialog(friendlyError(e)); }
   }
 
   async function saveItem() {
@@ -72,16 +73,16 @@ export default function PlanTab({ pid, phId }: { pid: string; phId: string }) {
         });
       }
       setEditItem(null);
-    } catch (e) { alert(friendlyError(e)); }
+    } catch (e) { void alertDialog(friendlyError(e)); }
   }
 
   async function removeItem(id: string) {
-    if (!confirm('删除该清单项？')) return;
+    if (!(await confirmDialog('删除该清单项？', { danger: true, title: '确认删除' }))) return;
     try {
       const { supabase: sb } = await import('@/lib/supabase');
       const { error } = await sb.from('phase_checklist_items').delete().eq('id', id);
       if (error) throw error;
-    } catch (e) { alert(friendlyError(e)); }
+    } catch (e) { void alertDialog(friendlyError(e)); }
   }
 
   /** 验收项三态流转：pending -> done -> failed -> pending */
@@ -100,7 +101,7 @@ export default function PlanTab({ pid, phId }: { pid: string; phId: string }) {
     try {
       await upsertItem.mutateAsync({ id: failFor.id, project_id: pid, phase_id: phId, status: 'failed', fail_note: failNote.trim() || '验收不合格，需整改' });
       setFailFor(null); setFailNote('');
-    } catch (e) { alert(friendlyError(e)); }
+    } catch (e) { void alertDialog(friendlyError(e)); }
   }
 
   return (
@@ -123,7 +124,7 @@ export default function PlanTab({ pid, phId }: { pid: string; phId: string }) {
             </Field>
             <Field label="状态">
               {/* 需求20：改「进行中/已完成」缺实际开工日时先弹框补日期，一起保存 */}
-              <PhaseStatusSelect phase={phase} />
+              <PhaseStatusSelect phase={phase} project={project} />
             </Field>
             <Field label="实际开工日期">
               <DateInput value={phase.actual_start_date ?? ''} onChange={(e) => void patch({ actual_start_date: e.target.value || null })} />
@@ -294,17 +295,17 @@ export default function PlanTab({ pid, phId }: { pid: string; phId: string }) {
       {canEdit && (
         <Button variant="outline" className="w-full" disabled={saveTpl.isPending}
           onClick={async () => {
-            const name = prompt('把本阶段存为「我的模板」，模板名称：', phase.name);
+            const name = await promptDialog('把本阶段存为「我的模板」，模板名称：', { title: '另存为我的模板', value: phase.name, placeholder: '模板名称' });
             if (!name) return;
-            try { await saveTpl.mutateAsync({ phaseId: phId, name }); alert('已保存到我的模板'); }
-            catch (e) { alert(friendlyError(e)); }
+            try { await saveTpl.mutateAsync({ phaseId: phId, name }); void alertDialog('已保存到我的模板'); }
+            catch (e) { void alertDialog(friendlyError(e)); }
           }}>
           <FileDown size={15} /> 另存为我的模板
         </Button>
       )}
 
       {/* 清单项编辑 */}
-      <Sheet open={!!editItem} onOpenChange={(v) => !v && setEditItem(null)} title={editItem === 'new' ? '添加条目' : '编辑条目'}>
+      <Dialog open={!!editItem} onOpenChange={(v) => !v && setEditItem(null)} title={editItem === 'new' ? '添加条目' : '编辑条目'}>
         <div className="space-y-3">
           <Field label="标题"><Input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} autoFocus /></Field>
           <Field label="说明（选填）"><Textarea value={form.detail} onChange={(e) => setForm({ ...form, detail: e.target.value })} /></Field>
@@ -321,10 +322,10 @@ export default function PlanTab({ pid, phId }: { pid: string; phId: string }) {
           </label>
           <Button className="w-full" onClick={saveItem} disabled={upsertItem.isPending}>保存</Button>
         </div>
-      </Sheet>
+      </Dialog>
 
       {/* 不合格整改说明 */}
-      <Sheet open={!!failFor} onOpenChange={(v) => !v && setFailFor(null)} title={`标记不合格：${failFor?.title ?? ''}`}>
+      <Dialog open={!!failFor} onOpenChange={(v) => !v && setFailFor(null)} title={`标记不合格：${failFor?.title ?? ''}`}>
         <div className="space-y-3">
           <p className="text-xs text-slate-500">写清楚哪里不行、要求怎么改。这条会进入「待整改」和仪表盘风险区，直到施工方改完你点「整改完成」。</p>
           <Textarea value={failNote} onChange={(e) => setFailNote(e.target.value)}
@@ -334,7 +335,7 @@ export default function PlanTab({ pid, phId }: { pid: string; phId: string }) {
             <Button className="flex-1" variant="danger" onClick={() => void submitFail()}>确认不合格</Button>
           </div>
         </div>
-      </Sheet>
+      </Dialog>
     </div>
   );
 }

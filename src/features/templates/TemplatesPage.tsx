@@ -9,6 +9,7 @@ import { Skeleton } from '@/components/ui/misc';
 import { CHECKLIST_TYPE, label } from '@/lib/dict';
 import { friendlyError } from '@/lib/utils';
 import type { PhaseTemplate } from '@/types';
+import { alertDialog, confirmDialog } from '@/components/ui/dialog';
 
 /** 模板管理（计划书 3.11）：系统模板只读浏览 + 我的模板删除 */
 export default function TemplatesPage() {
@@ -21,12 +22,12 @@ export default function TemplatesPage() {
   const mine = (templates ?? []).filter((t) => !t.is_system);
 
   async function removeTpl(t: PhaseTemplate) {
-    if (!confirm(`删除模板「${t.name}」？`)) return;
+    if (!(await confirmDialog(`删除模板「${t.name}」？`, { danger: true, title: '确认删除' }))) return;
     try {
       const { error } = await supabase.from('phase_templates').delete().eq('id', t.id);
       if (error) throw error;
       await qc.invalidateQueries({ queryKey: qk.templates });
-    } catch (e) { alert(friendlyError(e)); }
+    } catch (e) { void alertDialog(friendlyError(e)); }
   }
 
   return (

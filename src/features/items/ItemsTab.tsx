@@ -12,6 +12,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Segmented, EmptyState, Skeleton, PageHeader } from '@/components/ui/misc';
 import type { ProjectRow, MaterialRow, ProcurementStatus } from '@/types';
+import { alertDialog, confirmDialog } from '@/components/ui/dialog';
 
 type Seg = 'all' | 'self' | 'contractor' | 'pending';
 
@@ -60,15 +61,15 @@ export default function ItemsTab({ pid, phId }: { pid: string; phId: string }) {
         id: m.id, project_id: pid, phase_id: phId, name: m.name,
         is_active: !m.is_active,
       } as never);
-    } catch (e) { alert(friendlyError(e)); }
+    } catch (e) { void alertDialog(friendlyError(e)); }
   }
 
   /** 列表行直接删除，省得每条都要先点开抽屉；抽屉里的删除按钮保留 */
   async function remove(m: MaterialRow) {
     if (!canEdit) return;
-    if (!confirm(`删除明细「${m.name}」？关联支出流水会保留但解除关联`)) return;
+    if (!(await confirmDialog(`删除明细「${m.name}」？关联支出流水会保留但解除关联`, { danger: true, title: '确认删除' }))) return;
     try { await del.mutateAsync({ id: m.id, projectId: pid }); }
-    catch (e) { alert(friendlyError(e)); }
+    catch (e) { void alertDialog(friendlyError(e)); }
   }
 
   /** 徽标点击流转：to_select→selected→ordered→arrived→installed */
@@ -78,7 +79,7 @@ export default function ItemsTab({ pid, phId }: { pid: string; phId: string }) {
     if (idx < 0 || idx >= PROCUREMENT_STATUS_ORDER.length - 1) return;
     const next = PROCUREMENT_STATUS_ORDER[idx + 1] as ProcurementStatus;
     try { await upsert.mutateAsync({ id: m.id, project_id: pid, phase_id: phId, procurement_status: next } as never); }
-    catch (e) { alert(friendlyError(e)); }
+    catch (e) { void alertDialog(friendlyError(e)); }
   }
 
   const nextHint = (m: MaterialRow) => {
