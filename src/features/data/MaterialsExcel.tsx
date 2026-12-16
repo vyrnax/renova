@@ -2,12 +2,13 @@ import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Download, FileSpreadsheet, Upload } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
+import { isMock } from '@/lib/mock';
 import { usePhases, useCategories, useMaterials, useInvalidate } from '@/hooks/queries';
 import { buildMaterialsWorkbook, parseMaterialsWorkbook, type ParsedRow, type ParseResult } from '@/lib/excel';
 import { Card, CardHeader } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
-import { friendlyError } from '@/lib/utils';
+import { friendlyError, importError } from '@/lib/utils';
 import type { ProjectRow } from '@/types';
 
 interface Props {
@@ -56,7 +57,7 @@ export function MaterialsExcelPanel({ pid, project }: Props) {
       await buildMaterialsWorkbook({
         projectName: project.name, phases: phases ?? [], categories, materials: materials ?? [],
       });
-      setMsg(`已导出 ${materials!.length} 条明细。提醒：导入是批量新增，导回同一份文件会产生重复条目。`);
+      setMsg(`已导出 ${materials!.length} 条明细。改完直接导回即可——导入是整表替换，不会重复叠加。`);
     } catch (e) { setMsg(friendlyError(e)); }
     finally { setBusy(''); }
   }
@@ -70,40 +71,38 @@ export function MaterialsExcelPanel({ pid, project }: Props) {
     } catch (e) { setMsg(friendlyError(e)); }
   }
 
-  /** 批量入库：阶段名/类别名映射回 id；同一阶段内接续现有 sort_order */
+  /**
+   * 批量入库（需求29）：整表替换收进一个 RPC，单事务。
+   * 之前是「分批 insert 追加」，删掉的行导完还在；现在先清空再写入，
+   * 任何一行失败数据库会整体回滚，不会出现清空了却没写进来的半截状态。
+   */
   async function commitImport(rows: ParsedRow[]) {
     if (!rows.length) return;
+    // 预览模式没有真实项目，RPC 会被权限挡掉，直接说明而不是报一堆错
+    if (isMock()) { setMsg('预览模式（mock）下不支持批量导入，请登录真实项目使用。'); setPreview(null); return; }
     setImporting(true);
     try {
-      const phaseByName = new Map((phases ?? []).map((p) => [p.name, p.id]));
-      const catByName = new Map(categories.map((c) => [c.name, c.id]));
-      const nextSort: Record<string, number> = {};
-      for (const m of materials ?? []) {
-        nextSort[m.phase_id] = Math.max(nextSort[m.phase_id] ?? 0, (m.sort_order ?? 0) + 1);
-      }
-      const list = rows.map((r) => {
-        const { phase_name, category_name, ...rest } = r.values as Record<string, unknown>;
-        const phaseId = phaseByName.get(String(phase_name)) as string;
-        return {
-          ...rest,
-          project_id: pid,
-          phase_id: phaseId,
-          category_id: category_name ? catByName.get(String(category_name)) ?? null : null,
-          sort_order: nextSort[phaseId] ?? 0,
-        };
+      // sort_order 按阶段内出现顺序重排，替换后顺序与表格一致
+      const seen: Record<string, number> = {};
+      const payload = rows.map((r) => {
+        const pn = String((r.values as Record<string, unknown>).phase_name ?? '');
+        seen[pn] = (seen[pn] ?? 0) + 1;
+        return { ...r.values, sort_order: seen[pn] };
       });
-      // 分批插入，避免单请求过大被网关掐断
-      for (let i = 0; i < list.length; i += 200) {
-        const { error } = await supabase.from('materials').insert(list.slice(i, i + 200));
-        if (error) throw error;
-      }
+      const { data, error } = await supabase.rpc('import_materials', {
+        p_project: pid, p_rows: payload,
+      });
+      if (error) throw error;
+      const r = (data ?? {}) as { deleted?: number; inserted?: number; relinked?: number };
       inv(pid);
       setPreview(null);
-      setMsg(`导入成功：新增 ${list.length} 条明细，可到各阶段「明细」页查看。`);
-    } catch (e) { setMsg(friendlyError(e)); }
+      setMsg(`导入完成：清空 ${r.deleted ?? 0} 条旧明细，写入 ${r.inserted ?? 0} 条`
+        + (r.relinked ? `，已自动接回 ${r.relinked} 笔支出的关联` : '') + '。');
+    } catch (e) { setMsg(importError(e)); }
     finally { setImporting(false); }
   }
 
+  const existingCount = materials?.length ?? 0;
   const invalid = preview?.result.invalid ?? [];
   const valid = preview?.result.valid ?? [];
 
@@ -114,7 +113,9 @@ export function MaterialsExcelPanel({ pid, project }: Props) {
         <p className="mb-3 text-xs leading-5 text-stone-500">
           一条一条在手机上添明细太慢：下载模板（或在电脑 Excel/WPS 里照样例），
           填完整批导入。阶段/类别/归属/状态都是下拉，数量/日期有格式限制；
-          导入前会逐行校验并列出问题。导入为<b>批量新增</b>，不会覆盖已有明细。
+          导入前会逐行校验并列出问题。
+          <b>导入是整表替换</b>：先清空本项目现有明细，再写入文件里的内容，
+          所以表格里删掉的行导完就真的没有了。
         </p>
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={() => void downloadTemplate()} disabled={!!busy || !canWrite}>
@@ -144,6 +145,14 @@ export function MaterialsExcelPanel({ pid, project }: Props) {
               {invalid.length > 0 && <span className="text-red-500 tabular-nums">异常 {invalid.length} 行</span>}
             </div>
 
+            {/* 替换式导入是破坏性操作，必须在确认前说清楚后果 */}
+            <div className="rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2.5 text-xs leading-5 text-amber-900">
+              <b>导入会先清空本项目现有 {existingCount} 条明细</b>，再写入下面这些行——
+              表格里删掉的行导完就真的没了。已记录的<b>支出流水不会删除</b>，
+              同名明细会自动接回原来的支出；对不上名字的会保留但解除关联。
+              整个过程是一个事务，中途失败会自动还原，不会留下半截数据。
+            </div>
+
             {invalid.length > 0 && (
               <div className="max-h-64 overflow-y-auto rounded-xl border border-red-100 bg-red-50/50">
                 {invalid.slice(0, 60).map((r) => (
@@ -159,9 +168,10 @@ export function MaterialsExcelPanel({ pid, project }: Props) {
             )}
 
             {invalid.length > 0 ? (
-              <p className="text-xs leading-5 text-stone-500">
-                有 {invalid.length} 行未通过校验。可以修好文件后重新导入（推荐），
-                或先导入其余 {valid.length} 行合法数据。
+              <p className="text-xs leading-5 text-red-600">
+                有 {invalid.length} 行未通过校验，<b>本次不能导入</b>。
+                替换式导入会先清空现有明细，若只写合法行，异常行对应的数据就无声丢了。
+                请按上面的行号修好文件后重新导入。
               </p>
             ) : (
               <p className="text-xs leading-5 text-stone-500">全部数据通过校验，确认后即可入库。</p>
@@ -169,16 +179,10 @@ export function MaterialsExcelPanel({ pid, project }: Props) {
 
             <div className="flex justify-end gap-2">
               <Button variant="ghost" onClick={() => setPreview(null)} disabled={importing}>取消</Button>
-              {invalid.length > 0 && valid.length > 0 && (
-                <Button variant="secondary" onClick={() => void commitImport(valid)} disabled={importing}>
-                  {importing ? '导入中…' : `仅导入 ${valid.length} 行合法数据`}
-                </Button>
-              )}
-              {invalid.length === 0 && (
-                <Button onClick={() => void commitImport(valid)} disabled={importing || !valid.length}>
-                  {importing ? '导入中…' : `确认导入 ${valid.length} 行`}
-                </Button>
-              )}
+              <Button variant={invalid.length > 0 ? 'secondary' : 'danger'}
+                onClick={() => void commitImport(valid)} disabled={importing || invalid.length > 0 || !valid.length}>
+                {importing ? '导入中…' : `清空并导入 ${valid.length} 行`}
+              </Button>
             </div>
           </div>
         )}
